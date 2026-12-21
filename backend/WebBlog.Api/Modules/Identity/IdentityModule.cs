@@ -17,6 +17,9 @@ public static class IdentityModule
         services.AddHttpContextAccessor();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<ICurrentActor, CurrentActor>();
+        // Nơi duy nhất cấp/thu hồi phiên và kiểm phiên cookie mỗi request.
+        services.AddScoped<SessionService>();
+        services.AddScoped<SessionValidator>();
         services.AddScoped<IIdentityStats, IdentityStats>();
         services.AddScoped<IAuthorizationHandler, AdminAuthorizationHandler>();
         services.AddAuthorization(options => options.AddPolicy(AdminOnlyPolicy, policy =>

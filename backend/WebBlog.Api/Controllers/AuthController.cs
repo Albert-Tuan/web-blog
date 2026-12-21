@@ -14,7 +14,6 @@ using WebBlog.Api.Data;
 using WebBlog.Api.Models;
 using WebBlog.Api.Modules.Identity;
 using WebBlog.Api.Modules.Identity.Models;
-using WebBlog.Api.Shared;
 
 namespace WebBlog.Api.Controllers;
 
@@ -22,7 +21,7 @@ namespace WebBlog.Api.Controllers;
 [Route("api/auth")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
-    DummyPasswordHash dummyHash, IAntiforgery antiforgery) : ControllerBase
+    DummyPasswordHash dummyHash, IAntiforgery antiforgery, SessionService sessions, TimeProvider time) : ControllerBase
 {
     [HttpGet("csrf")]
     public IActionResult Csrf()
@@ -40,7 +39,7 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
 
         // F0 chưa gửi displayName: dùng tên trung tính thay vì email. TV3 đổi dữ liệu cũ thành "Thành viên {id}".
         const string defaultDisplayName = "Thành viên";
-        var now = DateTime.UtcNow;
+        var now = time.GetUtcNow().UtcDateTime;
         var user = new AppUser
         {
             Email = request.Email, NormalizedEmail = normalizedEmail,
@@ -60,7 +59,9 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
             // The unique index also protects concurrent registrations of the same email.
             return Problem(statusCode: 409, title: "Email đã được đăng ký.");
         }
-        await StartSession(user, ct);
+        // P1: register vẫn cấp phiên và trả 201 (chỉ P2 mới tách sang 202 + xác nhận email).
+        var session = await sessions.StartAsync(user.Id, CurrentSessionId, ct);
+        if (session is not null) await SignInAsync(user, session);
         return CreatedAtAction(nameof(Me), UserResponse.From(user));
     }
 
@@ -75,11 +76,22 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
         var verification = hasher.VerifyHashedPassword(user ?? new AppUser(),
             hasPassword ? user!.PasswordHash! : dummyHash.Value, request.Password);
         if (user is null || !hasPassword || verification == PasswordVerificationResult.Failed)
-            return Problem(statusCode: 401, title: "Email hoặc mật khẩu không đúng.");
+            return InvalidCredentials();
 
-        if (verification == PasswordVerificationResult.SuccessRehashNeeded)
-            user.PasswordHash = hasher.HashPassword(user, request.Password);
-        await StartSession(user, ct);
+        // D19: tài khoản khóa hoặc xóa mềm trả cùng 401 chung, không lộ email_unconfirmed.
+        // Hash mới (nếu cần rehash) tính trước, không giữ khóa ghi khi băm; sau đó cấp phiên và
+        // ghi rehash trong CÙNG giao dịch: lỗi ghi rehash rollback cả phiên, không để dòng phiên mồ côi.
+        var rehashed = verification == PasswordVerificationResult.SuccessRehashNeeded
+            ? hasher.HashPassword(user!, request.Password) : null;
+        var session = await sessions.StartAsync(user!.Id, CurrentSessionId, ct, async () =>
+        {
+            if (rehashed is null) return;
+            user.PasswordHash = rehashed;
+            await db.SaveChangesAsync(ct);
+        });
+        if (session is null) return InvalidCredentials();
+
+        await SignInAsync(user, session);
         return Ok(UserResponse.From(user));
     }
 
@@ -95,23 +107,26 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
     public async Task<IActionResult> Logout(CancellationToken ct)
     {
         // Idempotent: an expired/missing session can still be signed out.
+        // Chỉ thu hồi đúng phiên hiện tại của đúng chủ phiên, không đụng thiết bị khác.
         var sessionId = User.FindFirstValue("session_id");
-        if (sessionId is not null)
-            await db.AuthSessions.Where(session => session.Id == sessionId).ExecuteDeleteAsync(ct);
+        if (sessionId is not null && int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            await db.AuthSessions.Where(session => session.Id == sessionId && session.UserId == userId).ExecuteDeleteAsync(ct);
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return NoContent();
     }
 
-    private async Task StartSession(AppUser user, CancellationToken ct)
-    {
-        var now = DateTime.UtcNow;
-        var previousSessionId = User.FindFirstValue("session_id");
-        await db.AuthSessions.Where(session => session.ExpiresAt <= now || session.Id == previousSessionId)
-            .ExecuteDeleteAsync(ct);
-        var session = new AuthSession { Id = Guid.NewGuid().ToString("N"), UserId = user.Id, ExpiresAt = now.AddHours(8) };
-        db.AuthSessions.Add(session);
-        await db.SaveChangesAsync(ct);
+    private string? CurrentSessionId => User.FindFirstValue("session_id");
 
+    private static ActionResult InvalidCredentials() =>
+        new ObjectResult(new ProblemDetails
+        {
+            Status = StatusCodes.Status401Unauthorized,
+            Title = "Email hoặc mật khẩu không đúng.",
+            Extensions = { ["code"] = "invalid_credentials" }
+        }) { StatusCode = StatusCodes.Status401Unauthorized };
+
+    private async Task SignInAsync(AppUser user, AuthSession session)
+    {
         var identity = new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(ClaimTypes.Name, user.Email),

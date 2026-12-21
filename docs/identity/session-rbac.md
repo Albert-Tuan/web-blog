@@ -46,7 +46,7 @@ sequenceDiagram
     end
 ```
 
-Hiện `SessionCookieEvents` chỉ kiểm phiên; principal được tạo một lần trong `StartSession` với `Name = Email` và chưa có role claim. Vì vậy test role tổng hợp chưa phải bằng chứng đăng nhập Admin thật; admin thật cần phiên thật với role từ DB.
+Hiện `SessionCookieEvents` dùng `SessionValidator` để kiểm phiên (session_id, chủ phiên, `ExpiresAt > now`, `IsActive`, `DeletedAt IS NULL`) và từ chối principal không hợp lệ; principal vẫn được tạo một lần trong `AuthController` với `Name = Email` và chưa có role claim. Vì vậy test role tổng hợp chưa phải bằng chứng đăng nhập Admin thật; admin thật cần phiên thật với role từ DB (P1.4).
 
 Cookie: `WebBlog.Auth` HttpOnly, SameSite Strict, 8 giờ, không sliding, Secure tùy môi trường; `WebBlog.Csrf` đi kèm antiforgery. `session_id` nằm trong cookie mã hóa, không trả JSON.
 

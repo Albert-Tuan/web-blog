@@ -158,6 +158,28 @@ Ca xUnit P12-01..08 nằm trong `tests/identity/P12*Tests.cs`; đây là mức t
 | T-N-3 | Một phần: `NormalizeDisplayName` NFC+trim (P12-01). | Phần API hồ sơ (PUT profile) thuộc P3, chưa triển khai. |
 | T-N-4 | Chưa có: endpoint tìm kiếm admin thuộc P4. | Không thêm endpoint sớm. |
 
+### Đối chiếu P1.3 · phiên (mức đã chứng minh)
+
+Ca xUnit P13 nằm trong `tests/identity/P13*Tests.cs`; chạy trên SQLite tạm, host HTTPS thật hoặc service thật. Không phải ca `T-` thiết kế.
+
+| Ca P13 | Minh chứng thật | Ánh xạ `T-S-` |
+|---|---|---|
+| P13-01 | Register 201 + cookie, login 200 + cookie, me 200; phiên đúng chủ, hạn 8 giờ (±1 phút) | T-S-1 một phần |
+| P13-02 | Khách me → 401 `session_invalid`, `application/problem+json`, không Location; GET posts 200 | T-S-1 |
+| P13-03 | Xóa dòng phiên sau login → me 401; client độc lập và client còn cookie cũ đều đọc public 200 | T-S-1 |
+| P13-04 | TimeProvider cố định: trước hạn hợp lệ; đúng bằng và sau now bị từ chối; không sleep | T-S-1 |
+| P13-05 | Thiếu/rỗng session, thiếu/sai kiểu id, sai chủ, không có dòng → từ chối; phiên chủ thật còn nguyên | T-S-1 |
+| P13-06 | Khóa (giữ phiên) → me 401, login 401 `invalid_credentials`, không thêm phiên; xóa mềm tương tự | T-S-3, T-S-10, T-S-11 |
+| P13-07 | Hai client cùng tài khoản; logout hai lần đều 204 với CSRF mới; client kia me 200; DB còn một phiên | T-S-1, T-S-2 |
+| P13-08 | RevokeAll trong giao dịch bên gọi (2 phiên A) + rollback cùng phục hồi; commit rồi mở khóa không sống lại phiên A, phiên B giữ; Start từ chối user khóa | T-A-4 một phần, T-S-3 |
+| P13-09 | Trigger lỗi khi insert phiên → 500, không cookie, DB không dòng dở (context khác); bỏ fixture thì login 200 | T-S-1 |
+| P13-10 | Me lặp lại không đổi `ExpiresAt` DB (không sliding); login sai không đổi chủ/thu hồi thiết bị; hash null → 401, không phiên | T-S-8 |
+| P13-11 | POST logout không CSRF → 400, không ghi; cùng request có CSRF → 204 | – |
+| P13-12 | Trigger khóa tài khoản ngay trước khi ghi phiên → login 401 `invalid_credentials`, không cookie, không phiên, toàn giao dịch rollback (kể cả IsActive) | T-S-3 |
+
+Chưa chứng minh ở P1.3: T-S-4 (403 `forbidden` cần role thật, P1.4), T-S-5/T-S-7 (UI), T-S-6 (claim Name = DisplayName, P1.4), T-S-12/T-S-13/T-S-14 (chặn email xác nhận, P2), T-S-15 (admin-login, P3), T-R-9 (admin-login), T-A-1/T-A-6 (hai kết nối Admin cạnh tranh, P4).
+Hai client HTTP không chứng minh đồng bộ UI hai tab.
+
 ### Danh sách bổ sung ở P1-PREP-R1
 
 Các khoảng T-M-1..3, T-BF-1..7, T-S-8..15, T-N-1..4, T-Q-1..4, T-A-6..8 phản hồi các quyết định D17–D21. Tổng theo khoảng là 29 ID; báo cáo trước ghi "26 ca mới" (sau khi tách 3 ca BF cũ) là số liệu chưa khớp và **chưa xác minh được** vì không còn phiên bản trước để đối chiếu. Đếm thực tế trong file này: xem phần [Đếm ca](#đếm-ca-d27).
