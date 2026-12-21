@@ -25,18 +25,22 @@ Mốc gốc: `f19da537ec833a68776edf08795bffbb4b777bb3`. Mốc hợp đồng: `9
 
 ## Lời gọi cần ghép khi hook có mặt
 
-Trong `backend/WebBlog.Api/Program.cs`:
+Trong `backend/WebBlog.Api/Program.cs`, ba vị trí khác nhau (không chạy liền nhau):
 
 ```csharp
-// trước builder.Build()
+// 1. Trước builder.Build(): đăng ký dịch vụ của module
 BlogModule.Add(builder);
 ServicesModule.Add(builder);
 
-// sau builder.Build()
-ServicesModule.ConfigurePipeline(app);   // trước UseHttpsRedirection
+// 2. Ngay sau builder.Build(), trước UseHttpsRedirection: proxy tin cậy
+ServicesModule.ConfigurePipeline(app);
+
+// 3. Sau Authentication/Authorization/RateLimiter và MapControllers: endpoint của module
 BlogModule.Map(app);
 ServicesModule.Map(app);
 ```
+
+`--task backfill` khi ghép gọi Identity rồi Blog (xem [backend-contract.md](backend-contract.md#cli---task)).
 
 ## Cách kiểm tra lại sau khi ghép
 
@@ -49,9 +53,12 @@ ServicesModule.Map(app);
 
 ## Bằng chứng F0 hiện tại
 
+Các dòng dưới là kết quả TV1-FIX trên `fix/tv1-f0-contract` (`a1fa33a`), trước PR #3; chưa có log chạy lại trên merge commit `186a9f9` nên không khẳng định lại cho SHA đó.
+
 - `dotnet build`: 0 warning, 0 error.
-- `dotnet test tests/identity/Module.Tests.csproj`: toàn bộ ca qua.
+- `dotnet test tests/identity/Module.Tests.csproj`: 19/19 ca qua, chạy 3 lần liên tiếp.
 - `dotnet ef migrations has-pending-model-changes`: không đổi schema.
 - `scripts/smoke-api.py`: PASS 92 HTTP checks.
 - `tests/identity/http_checks.py`: PASS 12 checks.
-- `npx playwright test --config tests/identity/ui/playwright.config.js`: xem báo cáo P0-R2.
+- `npx playwright test --config tests/identity/ui/playwright.config.js`: 10/10 ca qua.
+- `npm run test:browser`: FAIL đã biết, thuộc `scripts/smoke-browser.mjs` của TV3.
