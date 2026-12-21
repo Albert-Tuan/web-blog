@@ -28,8 +28,12 @@ public static class IdentityModule
         // F0: chưa có endpoint Identity; các màn tài khoản/quản trị thuộc P2–P4.
     }
 
-    /// <summary>Chuẩn hóa dữ liệu Identity cũ. F0 chưa có cột cần backfill nên là no-op.</summary>
-    public static Task BackfillAsync(IServiceProvider services, CancellationToken ct) => Task.CompletedTask;
+    /// <summary>Chuẩn hóa dữ liệu dẫn xuất (SearchText) an toàn khi chạy lại. Không đổi quyền hay trạng thái.</summary>
+    public static async Task BackfillAsync(IServiceProvider services, CancellationToken ct)
+    {
+        var db = services.GetRequiredService<global::WebBlog.Api.Data.BlogDbContext>();
+        await IdentityBackfill.RunAsync(db, ct);
+    }
 
     /// <summary>Tạo Admin đầu tiên bằng CLI. Chưa cài ở F0 nên phải báo lỗi, không giả thành công.</summary>
     public static Task BootstrapAdminAsync(IServiceProvider services, CancellationToken ct) =>

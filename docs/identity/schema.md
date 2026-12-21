@@ -2,6 +2,8 @@
 
 Mức chứng cứ: các bảng hiện có đối chiếu `Models/*.cs`, `Data/BlogDbContext.cs` và `Migrations/BlogDbContextModelSnapshot.cs` tại `186a9f9`. Bảng mới là **ĐỀ XUẤT** theo I2, chưa có trong snapshot.
 
+> P1.1 (D28): entity mới nằm trong `Modules/Identity/Models` và `Modules/Identity/Data` (không ở `Models/` chung) để `check_scope.py` nhận đúng TV1. `AppUser` và `AuthSession` giữ nguyên vị trí cũ.
+
 ## ERD
 
 ```mermaid
@@ -10,7 +12,7 @@ erDiagram
     Users ||--o{ AuthSessions : "UserId (Cascade)"
     Users ||--o{ ExternalLogins : "UserId (Cascade)"
     Users ||--o{ EmailVerifications : "UserId (Cascade)"
-    Users ||--o{ Posts : "AuthorId (SetNull)"
+    Users o|--o{ Posts : "AuthorId (SetNull, nullable)"
     Roles {
         int Id PK
         string Code UK
@@ -56,7 +58,16 @@ Cardinality: một User có 0..n phiên, 0..n external login, 0..n token xác mi
 
 ## Bảng cột
 
-Ghi chú chung: EF Core 10 + SQLite lưu `int`→`INTEGER`, `string`→`TEXT`, `bool`→`INTEGER` 0/1, `DateTime`→`TEXT` ISO 8601. Mọi `DateTime` là UTC; cột chuyển đổi bằng `HasConversion` để trả lại `DateTimeKind.Utc`. Kiểu C# dùng `DateTime` cho cột cũ (giữ) và `DateTime?` cho cột mới.
+Ghi chú chung: EF Core 10 + SQLite lưu `int`→`INTEGER`, `string`→`TEXT`, `bool`→`INTEGER` 0/1, `DateTime`→`TEXT` ISO 8601. Mọi `DateTime` là UTC; cột chuyển đổi bằng `HasConversion` để trả lại `DateTimeKind.Utc`. Kiểu C# dùng `DateTime` cho cột cũ (giữ) và `DateTime?` cho cột mới. Cột thời gian **nullable** ở P1 chỉ có `Users.DeletedAt`, `EmailVerifications.UsedAt`, `EmailVerifications.RevokedAt`; `CreatedAt`, `UpdatedAt`, `ExpiresAt` là bắt buộc.
+
+## Mặc định truy vấn danh sách (Spec 1.1)
+
+- users/admins: `sortBy=createdAt` mặc định, `sortOrder=desc`, khóa phụ `Id` cùng chiều.
+- roles: `sortBy=code` mặc định, `sortOrder=asc`.
+
+## SearchText
+
+`SearchText = SearchKey.From(DisplayName + " " + Email)` (tên và email). D18 yêu cầu tìm theo số điện thoại nhưng P1.1 **chưa** đưa số điện thoại vào `SearchText`; tra cứu số điện thoại dùng riêng `PhoneNumber` đã chuẩn hóa khi làm P4. Không thêm cột hay endpoint tìm kiếm ở P1; P1.2 lo backfill hàng loạt.
 
 ### Users (AppUser)
 
@@ -144,7 +155,10 @@ SQLite không có CHECK phức tạp được EF sinh tự động; mọi quy t�
 
 ## PasswordHash nullable
 
-Hiện `AppUser.PasswordHash` là `string` non-null và `BlogDbContext` gọi `.IsRequired()`; snapshot cũng `IsRequired`. Khi có Google-only phải sửa **cả hai**: đổi kiểu model thành `string?`, bỏ `.IsRequired()` (hoặc `.IsRequired(false)`), và TV3 sinh migration đổi cột. Đăng nhập phải coi hash rỗng/null là không thể xác thực mật khẩu (`VerifyHashedPassword` với null trả `Failed`; code hiện dùng `user?.PasswordHash ?? dummyHash.Value`, cần giữ dummy hash để không lộ sự tồn tại).
+Hiện `AppUser.PasswordHash` là `string` non-null và `BlogDbContext` gọi `.IsRequired()`; snapshot cũng `IsRequired`. Khi có Google-only phải sửa **cả hai**: đổi kiểu model thành `string?`, bỏ `.IsRequired()` (hoặc `.IsRequired(false)`), và TV3 sinh migration đổi cột. Đăng nhập phải coi hash rỗng/null là không thể xác thực mật khẩu. Code P1.1 (`AuthController.Login`) kiểm `!string.IsNullOrEmpty(user?.PasswordHash)` **trước** khi xét kết quả xác minh: tài khoản không có hash thật vẫn chạy phép tính trên dummy hash để giữ luồng xử lý tương tự, nhưng luôn trả 401 chung, không tạo phiên, không rehash. Không phụ thuộc vào việc `VerifyHashedPassword` với null trả `Failed`.
+
+Lưu ý: dummy hash giữ cho luồng xử lý tương tự, **không** bảo đảm thời gian đáp ứng bằng nhau hoàn toàn (khác biệt do nhánh kiểm tra hash null, DB lookup và mạng vẫn còn).
+
 
 ## Version
 

@@ -2,6 +2,20 @@
 
 Mọi thay đổi thêm field tùy chọn, đổi status code, đổi chữ ký đều ghi ở đây. TV1 là chủ file; chủ module liên quan phải đồng ý trước.
 
+## P1.2 (21/12/2026) · chuẩn hóa và backfill Identity
+
+- `IdentityModule.BackfillAsync` không còn no-op: đọc theo lô 200 dòng (keyset theo `Id`), chỉ cập nhật `Users.SearchText` khi khác, mỗi lô một transaction, chạy lại hội tụ.
+- Thêm `Modules/Identity/AccountNormalization.cs` dùng chung cho đăng ký và backfill: `DisplayName` NFC + Trim, `SearchText = SearchKey.From(tên + " " + email)`. Không đổi `NormalizedEmail` (D17), không thêm số điện thoại vào `SearchText`.
+- Không đổi schema, API hay status code. Không tạo migration/snapshot.
+- Test mới `P12-01..08`; `CliTaskTests.Backfill_is_a_no_op_at_f0` (đã hết hiệu lực) thay bằng ca backfill chạy hai lần trên file DB chung của fixture.
+
+## P1.1 (21/12/2026) · D28 phát triển sớm trên worktree
+
+- **D28**: P1 được triển khai độc lập trên `work/tv1-p1` trước khi F0 toàn nhóm hoàn thành. Không chờ TV2/TV3 cho phần độc lập, **không** merge P1 vào Foundation. `feature/identity` và nghiệm thu tích hợp vẫn chờ SHA F0 trên `develop`.
+- Entity mới (`Role`, `ExternalLogin`, `EmailVerification`) đặt trong `Modules/Identity/Models`; cấu hình EF trong `Modules/Identity/Data` để `check_scope.py` nhận đúng TV1. `AppUser`, `AuthSession` giữ nguyên vị trí.
+- Không đổi API F0: register vẫn 201 + phiên + ba field `id, email, createdAt`. Login từ chối mật khẩu khi hash null/rỗng bằng 401 chung, không tạo phiên, không rehash.
+- `SearchText` ở P1.1 = `SearchKey.From(DisplayName + " " + Email)`; chưa gồm số điện thoại.
+
 ## P1-PREP-R1 (21/12/2026) · đính chính theo review
 
 Không đổi runtime. Áp dụng quyết định TL trong tài liệu `docs/identity`:
@@ -19,7 +33,7 @@ Không đổi runtime. Chỉ tài liệu `docs/identity` và `docs/contract`:
 - **D24** chuyển dữ liệu P1/P2: nếu P1 chạy riêng và có tài khoản phát sinh, TV3 dùng một migration dữ liệu riêng một lần khi chuyển P2 (xử lý tài khoản chưa xác nhận, chưa xóa, thu hồi phiên, không reset quyền/trạng thái); nếu chưa từng chạy riêng, hợp nhất vào migration tích hợp đầu tiên. Không có bảng `MigrationState`, không CLI có nhãn. Trình tự nâng cấp 9 bước (dừng ghi, backup nhất quán, xác minh backup, migration, Identity backfill, Blog backfill, kiểm FK/dữ liệu/session, khởi động, khôi phục backup + code tương thích nếu lỗi).
 - **D25** T-A-8 phân loại **provider-level test**: SQLite tạm trong bộ nhớ, bảng fixture riêng, reader đọc dở, `DROP TABLE` trên cùng connection → `SQLITE_LOCKED` mã 6, đóng reader → `DROP TABLE` lại thành công. SQLite 3.55.0 xác nhận `ALTER TABLE ADD COLUMN`/`RENAME COLUMN` với reader mở vẫn thành công, chỉ `DROP TABLE` bị khóa; cần kiểm chứng lại với `Microsoft.Data.Sqlite` khi triển khai. Không phải kiểm thử nghiệp vụ Admin cuối; chưa viết test code.
 - **D26** giữ D17; ghi rõ `NormalizedEmail` không chuẩn hóa NFC nên các dạng NFC/NFD có thể tạo hai tài khoản khác nhau. Không đổi thuật toán hay unique key.
-- **D27** đính chính số liệu: `git diff --cached --shortstat` là 835 insertions / 15 deletions (không phải +835 "net"); đếm thực tế 59 ID test duy nhất (0 trùng), số "26 ca mới" của báo cáo trước chưa xác minh được.
+- **D27** đính chính số liệu: `git diff --cached --shortstat` là 835 insertions / 15 deletions (không phải +835 "net"); đếm thực tế 59 ID test duy nhất (0 trùng), số "26 ca mới" của báo cáo trước chưa xác minh được. Khi đề cập PR #4 cuối cùng: `git show --shortstat 17ce729` = **+883/−15**, tăng ròng 868 (không gắn số này cho bản staging chưa xác minh).
 
 ## P1-PREP (21/12/2026) · sau PR #3
 

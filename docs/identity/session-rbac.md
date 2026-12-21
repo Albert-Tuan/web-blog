@@ -64,8 +64,9 @@ Cookie: `WebBlog.Auth` HttpOnly, SameSite Strict, 8 giờ, không sliding, Secur
 
 Mọi thu hồi trên cùng transaction với thay đổi user. React cache không bao giờ cấp quyền: `AuthProvider` chỉ `applyUser` khi API trả 200; 401 → anonymous, lỗi mạng → `error`.
 
-## Quy tắc Admin cuối cùng (D21)
+- Tại session-rbac.md: EF transaction mặc định **deferred** (`BeginTransaction` không tham số); D21 chủ đích dùng explicit non-deferred (`BEGIN IMMEDIATE`) cho thao tác quản trị. Hành vi thật của provider phải kiểm chứng ở P1.5, không giả định. P1.1 không viết code transaction quản trị.
 
+## Quy tắc Admin cuối cùng (D21)
 Điều kiện đếm: chỉ Admin có `IsActive`, `EmailConfirmed`, `DeletedAt IS NULL`, role Admin.
 
 ### Cách lấy transaction không deferred với EF Core 10 + Microsoft.Data.Sqlite

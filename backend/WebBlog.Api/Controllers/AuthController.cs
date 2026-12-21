@@ -12,6 +12,9 @@ using WebBlog.Api.Auth;
 using WebBlog.Api.Contracts;
 using WebBlog.Api.Data;
 using WebBlog.Api.Models;
+using WebBlog.Api.Modules.Identity;
+using WebBlog.Api.Modules.Identity.Models;
+using WebBlog.Api.Shared;
 
 namespace WebBlog.Api.Controllers;
 
@@ -35,9 +38,16 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
         if (await db.Users.AnyAsync(user => user.NormalizedEmail == normalizedEmail, ct))
             return Problem(statusCode: 409, title: "Email đã được đăng ký.");
 
+        // F0 chưa gửi displayName: dùng tên trung tính thay vì email. TV3 đổi dữ liệu cũ thành "Thành viên {id}".
+        const string defaultDisplayName = "Thành viên";
+        var now = DateTime.UtcNow;
         var user = new AppUser
         {
-            Email = request.Email, NormalizedEmail = normalizedEmail, CreatedAt = DateTime.UtcNow
+            Email = request.Email, NormalizedEmail = normalizedEmail,
+            DisplayName = AccountNormalization.NormalizeDisplayName(defaultDisplayName),
+            SearchText = AccountNormalization.BuildSearchText(defaultDisplayName, request.Email),
+            RoleId = Role.UserId, IsActive = true, EmailConfirmed = false, DeletedAt = null,
+            Version = 1, CreatedAt = now, UpdatedAt = now
         };
         user.PasswordHash = hasher.HashPassword(user, request.Password);
         db.Users.Add(user);
@@ -59,9 +69,12 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
     {
         var email = request.Email.ToUpperInvariant();
         var user = await db.Users.SingleOrDefaultAsync(user => user.NormalizedEmail == email, ct);
+        // Tài khoản không có hash thật (Google-only) vẫn chạy phép tính giả để giữ luồng xử lý tương tự,
+        // nhưng luôn bị từ chối đăng nhập bằng mật khẩu: không tạo phiên, không rehash.
+        var hasPassword = !string.IsNullOrEmpty(user?.PasswordHash);
         var verification = hasher.VerifyHashedPassword(user ?? new AppUser(),
-            user?.PasswordHash ?? dummyHash.Value, request.Password);
-        if (user is null || verification == PasswordVerificationResult.Failed)
+            hasPassword ? user!.PasswordHash! : dummyHash.Value, request.Password);
+        if (user is null || !hasPassword || verification == PasswordVerificationResult.Failed)
             return Problem(statusCode: 401, title: "Email hoặc mật khẩu không đúng.");
 
         if (verification == PasswordVerificationResult.SuccessRehashNeeded)

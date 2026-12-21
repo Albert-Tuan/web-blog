@@ -99,7 +99,7 @@ public static Task IdentityModule.BackfillAsync(IServiceProvider services, Cance
 public static Task BlogModule.BackfillAsync(IServiceProvider services, CancellationToken ct);
 ```
 
-- `IdentityModule.BackfillAsync` ở F0 là no-op (chưa có cột cần chuẩn hóa). Đã có.
+- `IdentityModule.BackfillAsync` ở P1.2 đã làm thật (chuẩn hóa `SearchText` theo lô, xem [migration-handoff.md](identity/migration-handoff.md)); trước P1.2 là no-op.
 - `BootstrapAdminAsync` chưa cài: phải ném lỗi và CLI trả mã khác 0. Đã có.
 - Backfill của Blog do TV2 cung cấp. Khi hoàn chỉnh, backfill không được hạ quyền, xóa xác nhận hay thu hồi phiên sai.
 

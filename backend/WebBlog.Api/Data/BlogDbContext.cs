@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using WebBlog.Api.Models;
 using WebBlog.Api.Modules.Blog.Data;
+using WebBlog.Api.Modules.Identity.Models;
 
 namespace WebBlog.Api.Data;
 
@@ -9,6 +10,9 @@ public class BlogDbContext(DbContextOptions<BlogDbContext> options) : DbContext(
     public DbSet<Post> Posts => Set<Post>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<ExternalLogin> ExternalLogins => Set<ExternalLogin>();
+    public DbSet<EmailVerification> EmailVerifications => Set<EmailVerification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -19,8 +23,21 @@ public class BlogDbContext(DbContextOptions<BlogDbContext> options) : DbContext(
         user.Property(u => u.Email).HasMaxLength(254).IsRequired();
         user.Property(u => u.NormalizedEmail).HasMaxLength(254).IsRequired();
         user.HasIndex(u => u.NormalizedEmail).IsUnique();
-        user.Property(u => u.PasswordHash).IsRequired();
+        // Google-only có thể chưa có mật khẩu; bỏ ràng buộc NOT NULL cũ.
+        user.Property(u => u.PasswordHash);
+        user.Property(u => u.DisplayName).HasMaxLength(80).IsRequired();
+        user.Property(u => u.Address).HasMaxLength(255);
+        user.Property(u => u.PhoneNumber).HasMaxLength(20);
+        user.Property(u => u.SearchText).IsRequired();
+        user.Property(u => u.IsActive).HasDefaultValue(true);
+        user.Property(u => u.RoleId).HasDefaultValue(Role.UserId);
+        // Concurrency token do ứng dụng tăng; SQLite không tự sinh giá trị như rowversion.
+        user.Property(u => u.Version).HasDefaultValue(1).IsConcurrencyToken();
+        user.HasOne<Role>().WithMany().HasForeignKey(u => u.RoleId).OnDelete(DeleteBehavior.Restrict);
         user.Property(u => u.CreatedAt).HasConversion(value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+        user.Property(u => u.UpdatedAt).HasConversion(value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+        user.Property(u => u.DeletedAt).HasConversion(
+            value => value, value => value == null ? null : DateTime.SpecifyKind(value.Value, DateTimeKind.Utc));
 
         var session = modelBuilder.Entity<AuthSession>();
         session.Property(s => s.Id).HasMaxLength(32);

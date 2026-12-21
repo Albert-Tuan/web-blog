@@ -142,6 +142,22 @@ Không yêu cầu xóa tiến trình có sẵn từ lượt trước.
 - Ca cần hai kết nối chung DB: chỉ T-A-1 và T-A-6.
 - Ca cần dịch vụ thật: T-I05, T-G01/G02/G08.
 
+### Đối chiếu P1.2 (D28) · mức đã chứng minh
+
+Ca xUnit P12-01..08 nằm trong `tests/identity/P12*Tests.cs`; đây là mức thật đã chạy, không phải ca `T-` thiết kế.
+
+| Ca thiết kế | Mức đã chứng minh ở P1.2 | Ghi chú |
+|---|---|---|
+| T-BF-1 | Một phần: backfill hội tụ trên DB `EnsureCreated`; lần 2 ghi 0 dòng (P12-02/03/04, CliTaskTests). | Chưa chứng minh trên DB sau T-M-2 (nâng cấp DB cũ) — cần migration TV3. |
+| T-BF-2 | Một phần: mô phỏng lỗi và hủy ở service (P12-05), **không** kill tiến trình CLI. | Không gọi là đã kill CLI. |
+| T-BF-3 | Có: dòng đã đúng không bị ghi lại (trigger đếm UPDATE, P12-04). | |
+| T-BF-4/5/6 | Có phần model: backfill giữ nguyên `EmailConfirmed`, role, `IsActive`, `DeletedAt` (P12-06). | Chưa có Admin bootstrap thật. |
+| T-BF-7 | Có: không xóa phiên (P12-06). | |
+| T-N-1 | Có: email có khoảng trắng/hoa thường vẫn D17 (P12-01). | |
+| T-N-2 | Chưa có: cần so hai email NFC/NFD qua đăng ký. Giới hạn D26 đã ghi. | |
+| T-N-3 | Một phần: `NormalizeDisplayName` NFC+trim (P12-01). | Phần API hồ sơ (PUT profile) thuộc P3, chưa triển khai. |
+| T-N-4 | Chưa có: endpoint tìm kiếm admin thuộc P4. | Không thêm endpoint sớm. |
+
 ### Danh sách bổ sung ở P1-PREP-R1
 
 Các khoảng T-M-1..3, T-BF-1..7, T-S-8..15, T-N-1..4, T-Q-1..4, T-A-6..8 phản hồi các quyết định D17–D21. Tổng theo khoảng là 29 ID; báo cáo trước ghi "26 ca mới" (sau khi tách 3 ca BF cũ) là số liệu chưa khớp và **chưa xác minh được** vì không còn phiên bản trước để đối chiếu. Đếm thực tế trong file này: xem phần [Đếm ca](#đếm-ca-d27).
