@@ -1,0 +1,37 @@
+using Microsoft.AspNetCore.Authorization;
+using WebBlog.Api.Shared;
+
+namespace WebBlog.Api.Modules.Identity;
+
+/// <summary>
+/// Điểm nối của module Identity. Program gọi đúng một lần mỗi hàm Add/Map.
+/// F0 chỉ tạo điểm nối, nghiệp vụ tài khoản được bổ sung ở P1–P4.
+/// </summary>
+public static class IdentityModule
+{
+    public const string AdminOnlyPolicy = "AdminOnly";
+
+    public static void Add(WebApplicationBuilder builder)
+    {
+        var services = builder.Services;
+        services.AddHttpContextAccessor();
+        services.AddSingleton(TimeProvider.System);
+        services.AddScoped<ICurrentActor, CurrentActor>();
+        services.AddScoped<IIdentityStats, IdentityStats>();
+        services.AddScoped<IAuthorizationHandler, AdminAuthorizationHandler>();
+        services.AddAuthorization(options => options.AddPolicy(AdminOnlyPolicy, policy =>
+            policy.RequireAuthenticatedUser().AddRequirements(new AdminRequirement())));
+    }
+
+    public static void Map(WebApplication app)
+    {
+        // F0: chưa có endpoint Identity; các màn tài khoản/quản trị thuộc P2–P4.
+    }
+
+    /// <summary>Chuẩn hóa dữ liệu Identity cũ. F0 chưa có cột cần backfill nên là no-op.</summary>
+    public static Task BackfillAsync(IServiceProvider services, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Tạo Admin đầu tiên bằng CLI. Chưa cài ở F0 nên phải báo lỗi, không giả thành công.</summary>
+    public static Task BootstrapAdminAsync(IServiceProvider services, CancellationToken ct) =>
+        throw new NotSupportedException("bootstrap-admin chưa sẵn sàng ở F0; sẽ được cài ở P2.");
+}

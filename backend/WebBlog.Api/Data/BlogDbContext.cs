@@ -36,5 +36,8 @@ public class BlogDbContext(DbContextOptions<BlogDbContext> options) : DbContext(
         session.HasOne<AppUser>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
         session.HasIndex(s => s.ExpiresAt);
         session.Property(s => s.ExpiresAt).HasConversion(value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+        // Mỗi module tự đặt IEntityTypeConfiguration của mình; nối đúng một lần tại F0.
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(BlogDbContext).Assembly);
     }
 }
