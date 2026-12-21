@@ -76,6 +76,35 @@ public sealed class IdentityModuleTests(IdentityHost host) : IClassFixture<Ident
         Assert.True(admin.HasSucceeded);
     }
 
+    // Policy thật qua DI thật, mỗi ca một scope và HttpContext riêng.
+    private async Task<bool> AuthorizeAsync(ClaimsPrincipal principal)
+    {
+        using var scope = host.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext =
+            new DefaultHttpContext { User = principal };
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+        return (await authorization.AuthorizeAsync(principal, null, IdentityModule.AdminOnlyPolicy)).Succeeded;
+    }
+
+    private static ClaimsPrincipal Principal(string? id = "101", string? name = "An", string? role = null, bool authenticated = true)
+    {
+        var claims = new List<Claim>();
+        if (id != null) claims.Add(new Claim(ClaimTypes.NameIdentifier, id));
+        if (name != null) claims.Add(new Claim(ClaimTypes.Name, name));
+        if (role != null) claims.Add(new Claim(ClaimTypes.Role, role));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, authenticated ? "Test" : null));
+    }
+
+    [Fact]
+    public async Task AdminOnly_via_real_service_distinguishes_guest_user_and_admin()
+    {
+        Assert.False(await AuthorizeAsync(Principal(id: null, name: null, authenticated: false)), "Guest phải bị từ chối.");
+        Assert.False(await AuthorizeAsync(Principal()), "User thường phải bị từ chối.");
+        Assert.False(await AuthorizeAsync(Principal(name: "admin@example.test")), "Email giống Admin không đủ.");
+        Assert.False(await AuthorizeAsync(Principal(role: "Admin", authenticated: false)), "Role trên identity chưa xác thực không đủ.");
+        Assert.True(await AuthorizeAsync(Principal(id: "201", name: "Chi", role: "Admin")), "Admin đã xác thực có role phải được chấp nhận.");
+    }
+
     private sealed class FixedActor(Actor value) : ICurrentActor
     {
         public Actor Value { get; } = value;

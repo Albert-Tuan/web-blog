@@ -6,7 +6,7 @@ import { startServers } from './host.js';
 
 let servers;
 test.beforeAll(async () => { servers = await startServers(); });
-test.afterAll(() => servers?.stop());
+test.afterAll(async () => { await servers?.stop(); });
 
 async function openRegisterViaLogin(page) {
   await page.goto(servers.web + '/blog/new');

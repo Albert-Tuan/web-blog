@@ -1,6 +1,6 @@
 # Tích hợp F0
 
-Baseline: `f19da537ec833a68776edf08795bffbb4b777bb3` (origin/main). Chưa ghi SHA F0 hoàn chỉnh vào [baseline.md](baseline.md) vì nhóm chưa ghép xong.
+Mốc gốc: `f19da537ec833a68776edf08795bffbb4b777bb3`. Mốc hợp đồng: `912b2c54cbb60306ebd1c5e85c583a161e42ed36` (merge PR #2). Mốc nghiệm thu F0 chưa xác nhận; xem [baseline.md](baseline.md).
 
 ## Trạng thái từng hạng mục
 
@@ -20,7 +20,7 @@ Baseline: `f19da537ec833a68776edf08795bffbb4b777bb3` (origin/main). Chưa ghi SH
 | `BlogModule.Add/Map/BackfillAsync`, `IBlogStats` | TV2 | Có | **Chưa có** | Chưa gọi trong `Program.cs` |
 | Route collector trong `App.jsx`, `src/shared/index.js` | TV2 | Có | **Chưa có** | Manifest TV1 chưa được dùng |
 | `ServicesModule.Add/Map/ConfigurePipeline`, `IPremiumReader` | TV3 | Có | **Chưa có** | Chưa gọi trong `Program.cs` |
-| Health endpoint | TV3 | Chưa quy định đường dẫn | **Chưa có** | Không kiểm được health |
+| Health endpoint | TV3 | `GET /api/health/live`, `GET /api/health/ready` | **Chưa có** | `live` 200 khi chạy; `ready` 200 khi đủ điều kiện, **503** khi chưa sẵn sàng |
 | Google handler, MailKit, cấu hình `appsettings` | TV3 | Có (mục I4) | **Chưa có** | P2/P5 |
 
 ## Lời gọi cần ghép khi hook có mặt
@@ -45,6 +45,7 @@ ServicesModule.Map(app);
 3. `python3 scripts/smoke-api.py`
 4. `python3 tests/identity/http_checks.py`
 5. `npx playwright test --config tests/identity/ui/playwright.config.js`
+6. `npm run test:browser` (smoke chung, TV3 sở hữu `scripts/smoke-browser.mjs`; hiện còn issue đã biết)
 
 ## Bằng chứng F0 hiện tại
 
