@@ -1,0 +1,151 @@
+# Kế hoạch kiểm thử Identity
+
+Mọi ca dưới đây là **thiết kế**; chưa có ca nào chạy trong lượt P1-PREP, vì vậy cột Kết quả là `CHƯA CHẠY` trừ khi ghi rõ đã có ở HEAD. Mức test: `U` unit, `API` tích hợp HTTP thật, `UI` Playwright, `DB` kiểm dữ liệu, `MANUAL`/`REAL` cần dịch vụ thật.
+
+Ký hiệu trạng thái ở HEAD: ✔ đã có ca tương đương trong `tests/identity`; ➕ cần bổ sung.
+
+## Ánh xạ F/I/G
+
+| Mã | Yêu cầu gốc | Ca trong tài liệu | Mức | Kết quả |
+|---|---|---|---|---|
+| F03 | Auth cũ + phiên thật | T-F03-1..3 | API | ✔ một phần |
+| F04 | Trình duyệt Identity | T-F04-1..4 | UI | ✔ một phần |
+| F09 | Ghép Program/EF/CLI | T-F09-1..4 | API/CLI | ✔ một phần |
+| F10 | Nghiệm thu develop | T-F10-1 | MANUAL | CHƯA CHẠY |
+| I01 | Register 202, me 401, chặn chưa xác nhận | T-I01-1..3 | API/REAL | ➕ |
+| I02 | Token gửi lại/hết hạn/đồng thời | T-I02-1..4 | API | ➕ |
+| I03 | Login, refresh, hai tab, logout | T-I03-1..4 | API/UI | ✔ một phần |
+| I04 | Hồ sơ, đổi mật khẩu | T-I04-1..4 | API/UI | ➕ |
+| I05 | Google và liên kết | T-I05-1..4 | MANUAL/REAL | ➕ |
+| I06 | Admin thêm Admin, đổi mật khẩu, role, khóa, xóa | T-I06-1..4 | API | ➕ |
+| I07 | 403, hai Admin cạnh tranh, phiên không sống lại | T-I07-1..4 | API/DB | ➕ |
+| I08 | Bộ lọc, hai trang, không lộ hash | T-I08-1..4 | API | ➕ |
+| I09 | Mail giả, Google handler test, SQLite tạm, policy thật | T-I09-1..2 | API | ✔ policy thật, ➕ mail |
+| G01 | Migrate, backfill, bootstrap, xác nhận, admin login | T-G01-1 | MANUAL | CHƯA CHẠY |
+| G02 | An đăng ký, Bình Google, tìm kiếm | T-G02-1 | MANUAL | CHƯA CHẠY |
+| G03 | Chi ẩn bài, khóa/mở An | T-G03-1 | MANUAL | CHƯA CHẠY |
+| G05 | Đổi role, xóa tài khoản thử, lịch sử còn | T-G05-1 | MANUAL/DB | CHƯA CHẠY |
+| G06 | Danh sách nhiều trang, filter/sort/reset | T-G06-1 | UI | CHƯA CHẠY |
+| G08 | Restart, URL trực tiếp, HTTPS | T-G08-1 | MANUAL | CHƯA CHẠY |
+| G09 | Nâng DB từ f19da53, backfill, khôi phục | T-G09-1..2 | DB | CHƯA CHẠY |
+
+## Ca chi tiết
+
+Mọi ca dưới đây CHƯA CHẠY. Cột "Mong đợi" ghi HTTP và trạng thái DB.
+
+### Migration và backfill (D20)
+
+| ID | Tiền điều kiện | Thao tác | Mong đợi HTTP | Mong đợi DB | Mức | Phụ trách |
+|---|---|---|---|---|---|---|
+| T-M-1 | DB trống | `--task migrate` | CLI exit 0 | Roles (1,2) seed; bảng mới; không dòng Users | API/DB | TV3 |
+| T-M-2 | DB có user cũ (hash, không role) | `--task migrate` | exit 0 | User cũ: RoleId 1, IsActive 1, EmailConfirmed 0, DisplayName `Thành viên {id}`, Version 1, PasswordHash giữ; bài giữ AuthorId | DB | TV3 |
+| T-BF-1 | Sau T-M-2 | Chạy Identity backfill **hai lần** | exit 0 | Lần 2 không đổi dòng nào; SearchText khớp `SearchKey.From` | DB | TV1 |
+| T-BF-2 | Backfill bị ngắt giữa chừng | Kill rồi chạy lại | exit 0 | Hoàn tất; không nhân đôi; không reset quyền | DB | TV1 |
+| T-BF-3 | SearchText đã điền sẵn (đúng) | Chạy backfill | exit 0 | Không ghi đè giá trị đúng | DB | TV1 |
+| T-BF-4 | User đã xác nhận trước khi chạy lại | Backfill | exit 0 | EmailConfirmed vẫn 1 | DB | TV1 |
+| T-BF-5 | Admin đã bootstrap trước khi chạy lại | Backfill | exit 0 | Role Admin, IsActive không đổi | DB | TV1 |
+| T-BF-6 | Có user bị khóa và user xóa mềm | Backfill | exit 0 | IsActive/DeletedAt giữ nguyên | DB | TV1 |
+| T-BF-7 | Phiên mới cấp sau nâng cấp | Backfill | exit 0 | Không phiên nào bị xóa | DB | TV1 |
+| T-M-3 | Tài khoản tạo giữa P1 và P2 | Chạy bước chuyển P2 | – | Dòng `EmailConfirmed=0` được xử lý một lần; không đụng user đã xác nhận | DB | TV1/TV3 |
+
+### Phiên, profile, 401/403 (D19)
+
+| ID | Tiền điều kiện | Thao tác | Mong đợi HTTP | Mong đợi DB | Mức | Phụ trách |
+|---|---|---|---|---|---|---|
+| T-S-1 | User đăng nhập | me, refresh tab 2, logout | 200; tab 2 đồng bộ; me 401 `session_invalid` | Phiên hiện tại bị xóa | API/UI | TV1 |
+| T-S-2 | – | Logout hai lần | 204, 204 | – | API | TV1 |
+| T-S-3 | User bị khóa | Request member/admin | 401 `session_invalid` | Cookie thu hồi; mở khóa vẫn phải login | API | TV1 |
+| T-S-4 | User hợp lệ vào admin | Request admin | 403 `forbidden` | Không đăng xuất | API | TV1 |
+| T-S-5 | Mạng lỗi | Client | UI hiện lỗi | Không cấp Admin từ cache | UI | TV1 |
+| T-S-6 | Đổi tên | Login lại | 200 | `Name` claim = DisplayName mới | API | TV1 |
+| T-S-7 | Hai tab | Tab A logout | Tab B về login | – | UI | TV1 |
+| T-S-8 | Sai mật khẩu | Login | 401 `invalid_credentials` | Không tạo phiên | API | TV1 |
+| T-S-9 | Email không tồn tại | Login | 401 `invalid_credentials` | – | API | TV1 |
+| T-S-10 | Tài khoản khóa | Login | 401 `invalid_credentials` | – | API | TV1 |
+| T-S-11 | Tài khoản xóa mềm | Login | 401 `invalid_credentials` | – | API | TV1 |
+| T-S-12 | Đúng mật khẩu, chưa xác nhận | Login | 403 `email_unconfirmed` | Không tạo phiên | API | TV1 |
+| T-S-13 | Vừa khóa vừa chưa xác nhận | Login | 401 `invalid_credentials` (không phải `email_unconfirmed`) | – | API | TV1 |
+| T-S-14 | Chưa xác nhận, sai mật khẩu | Login | 401 `invalid_credentials` | – | API | TV1 |
+| T-S-15 | User hợp lệ | Admin-login | 403 `admin_required` | Không phiên | API | TV1 |
+
+### Chuỗi và query (D17, D18)
+
+| ID | Tiền điều kiện | Thao tác | Mong đợi HTTP | Mong đợi DB | Mức | Phụ trách |
+|---|---|---|---|---|---|---|
+| T-N-1 | Email `" a@example.test "` | Register | 201/202 theo pha | Email trim; NormalizedEmail `A@EXAMPLE.TEST`; unique đúng | API | TV1 |
+| T-N-2 | Hai email khác dạng Unicode NFC/NFD | Register lần lượt | Theo hành vi hiện tại; ghi nhận nếu không gộp | NormalizedEmail theo `Trim+Upper`, không SearchKey | API | TV1 |
+| T-N-3 | DisplayName `" ế"` tổ hợp | Tạo/đọc | 200 | Lưu dạng NFC đã trim | API | TV1 |
+| T-N-4 | Search tiếng Việt `ế`/`Ế`/tổ hợp | users/roles search | 200 | Cùng kết quả | API | TV1 |
+| T-Q-1 | – | `sort=f`, `sortBy=foo` | 400 với `sort`, 400 với `sortBy=foo` | – | API | TV1 |
+| T-Q-2 | Nhiều dòng cùng cột sort | `sortBy=createdAt&sortOrder=desc` | 200 | Thứ tự ổn định theo Id cùng chiều | API | TV1 |
+| T-Q-3 | – | `pageSize=0`, `pageSize=51` | 400 | – | API | TV1 |
+| T-Q-4 | roles hai dòng | `pageSize=1` qua hai trang | 200 | Đủ hai role, không trùng | API | TV1 |
+
+### Admin cuối cùng, version, concurrency (D21)
+
+| ID | Tiền điều kiện | Thao tác | Mong đợi HTTP | Mong đợi DB | Mức | Phụ trách |
+|---|---|---|---|---|---|---|
+| T-A-1 | Hai Admin A,B | A khóa B và B khóa A đồng thời trên **hai kết nối cùng DB test** | Ít nhất một request thành công; request sau 401 `session_invalid` hoặc 409 `last_admin`; không mất cả hai Admin | Còn ≥1 Admin đăng nhập | API/DB | TV1 |
+| T-A-2 | Admin A | A tự khóa/hạ/xóa | 400/409 | Không đổi | API | TV1 |
+| T-A-3 | Bản ghi version 3 | Gửi version 2 | 409 `stale_version` | Không đổi | API | TV1 |
+| T-A-4 | Transaction lỗi sau cập nhật, trước thu hồi phiên | Gây lỗi | 500/503 | Rollback: user và phiên nguyên | DB | TV1 |
+| T-A-5 | Admin cuối | Xóa Admin cuối | 409 `last_admin` | Không đổi | API | TV1 |
+| T-A-6 | Hai Admin cùng sửa một tài khoản C | Gửi đồng thời | Người hai 409 `stale_version` | Version tăng một lần | API | TV1 |
+| T-A-7 | Writer khác giữ lock lâu | Gửi thao tác admin | Retry giới hạn, hết lượt **503** | Không ghi dở | API | TV1 |
+| T-A-8 | SQLite tạm trong bộ nhớ, bảng fixture riêng | Giữ reader đọc dở; `DROP TABLE` bảng fixture trên cùng connection | – | `SQLITE_LOCKED` mã 6 (nếu provider trả mã); đóng reader rồi `DROP TABLE` lại thành công | DB | TV1 |
+
+Chỉ T-A-1 và T-A-6 dùng chung một file DB test cho hai kết nối; các ca khác DB riêng.
+
+T-A-8 là **provider-level test** kiểm hành vi SQLite/EF khi `SQLITE_LOCKED` (mã 6), không phải kiểm thử nghiệp vụ Admin cuối. Kịch bản: SQLite database tạm trong bộ nhớ → tạo bảng fixture riêng → mở reader đọc dở, chưa đóng → `DROP TABLE` bảng fixture trên cùng connection → xác nhận `SQLITE_LOCKED` (mã 6 nếu provider trả về) → đóng reader → `DROP TABLE` lại thành công. Technical Leader đã thử trực tiếp trên SQLite 3.55.0: `ALTER TABLE ADD COLUMN` và `ALTER TABLE RENAME COLUMN` với reader mở **thành công**, chỉ `DROP TABLE` với reader đọc dở mới trả `SQLITE_LOCKED (6)`. Vẫn cần kiểm chứng lại với `Microsoft.Data.Sqlite` khi triển khai. Chưa viết test code ở lượt này.
+
+### Register, token, mail, Google
+
+| Mã | Tiền điều kiện | Thao tác | Mong đợi | Mức | Phụ trách |
+|---|---|---|---|---|---|
+| T-R-1 | P1 | Register | 201 + cookie (giữ) | API | TV1 |
+| T-R-2 | P2 | Register | 202, không cookie, me 401 | API | TV1 |
+| T-R-3 | P2 | Login trước xác nhận | 403 `email_unconfirmed` | API | TV1 |
+| T-R-4 | Token đã dùng/hết hạn | Verify | 400 `verification_invalid` | API | TV1 |
+| T-R-5 | Hai verify đồng thời | Gửi song song | Chỉ một thành công | API | TV1 |
+| T-R-6 | Gửi lại trước 60s | Resend | 429 | API | TV1 |
+| T-R-7 | SMTP lỗi sau commit | Register | 503 `mail_unavailable`, không user thứ hai | API | TV1 |
+| T-R-8 | Google trùng email local | Login Google | Bắt login local rồi liên kết, không tự ghép | MANUAL | TV1/TV3 |
+| T-R-9 | Admin login site vs API | `/admin/login` + `/api/auth/admin-login` | Chỉ Admin nhận phiên | API/UI | TV1 |
+
+T-R-8/T-G02 cần Google thật hoặc handler test: phân biệt rõ provider giả với bằng chứng thật.
+
+### Route collector và host Playwright
+
+| Mã | Tiền điều kiện | Thao tác | Mong đợi | Mức | Phụ trách |
+|---|---|---|---|---|---|
+| T-P-1 | TV2 đã nối manifest | Truy cập /account | Bảo vệ đúng **một** lần; chuyển login giữ query | UI | TV2/TV1 |
+| T-P-2 | API chạy, Vite thoát sớm | `startServers` | Ném lỗi rõ; không sót PID/thư mục tạm | U | TV1 |
+| T-P-3 | Test kết thúc bằng signal | Ctrl-C | Host dọn child và thư mục, thời gian chờ có giới hạn | U | TV1 |
+| T-P-4 | Browser smoke chung | `npm run test:browser` | Chờ TV3 xác nhận lại (hiện FAIL đã biết) | UI | TV3 |
+
+Không yêu cầu xóa tiến trình có sẵn từ lượt trước.
+
+### Danh sách quản trị
+
+| Mã | Tiền điều kiện | Thao tác | Mong đợi | Mức | Phụ trách |
+|---|---|---|---|---|---|
+| T-L-1 | Dữ liệu > pageSize | users/admins/roles qua trang | Đúng số, ổn định | API | TV1 |
+| T-L-2 | Từ khóa tiếng Việt có dấu | Search `ế`/`Ế`/tổ hợp | Cùng kết quả | API | TV1 |
+| T-L-3 | Trang ngoài phạm vi | page=99 | items rỗng | API | TV1 |
+| T-L-4 | roles pageSize=1 | Đổi trang | Hai role hiển thị đúng | API | TV1 |
+| T-L-5 | UI | Đổi filter/sort, back/forward, reset | URL khôi phục đúng | UI | TV2/TV1 |
+
+## Tổng hợp
+
+- Đã có ở HEAD (chạy trước PR #3, không tính là PASS cho lượt này): 19 ca xUnit, 10 ca Playwright, `http_checks.py`, `smoke-api.py`.
+- CHƯA CHẠY: mọi ca mã `T-` và các G trong tài liệu này.
+- Ca cần hai kết nối chung DB: chỉ T-A-1 và T-A-6.
+- Ca cần dịch vụ thật: T-I05, T-G01/G02/G08.
+
+### Danh sách bổ sung ở P1-PREP-R1
+
+Các khoảng T-M-1..3, T-BF-1..7, T-S-8..15, T-N-1..4, T-Q-1..4, T-A-6..8 phản hồi các quyết định D17–D21. Tổng theo khoảng là 29 ID; báo cáo trước ghi "26 ca mới" (sau khi tách 3 ca BF cũ) là số liệu chưa khớp và **chưa xác minh được** vì không còn phiên bản trước để đối chiếu. Đếm thực tế trong file này: xem phần [Đếm ca](#đếm-ca-d27).
+
+### Đếm ca (D27)
+
+Script đếm chỉ các hàng định nghĩa (ô đầu là ID `T-<nhóm>-<số>`), không đếm tham chiếu trong bảng ánh xạ hay văn xuôi. Kết quả: **59 ID duy nhất, 0 ID trùng**; mỗi nhóm: M 3, BF 7, S 15, N 4, Q 4, A 8, R 9, P 4, L 5. Đã thực thi: **0**; chưa thực thi: **59**.

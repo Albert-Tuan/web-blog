@@ -64,11 +64,11 @@ Thứ tự trong `Program.cs`:
 
 1. Cấu hình có sẵn của app (controllers, antiforgery, authentication, authorization, rate limiter, DbContext, CORS).
 2. `IdentityModule.Add`, `BlogModule.Add`, `ServicesModule.Add` trước `builder.Build()`.
-3. Sau Build: exception handler, status code pages, HTTPS redirection (bọc `!IsDevelopment`), `ServicesModule.ConfigurePipeline`, CORS, Authentication, Authorization, RateLimiter, `MapControllers` một lần.
-4. `IdentityModule.Map`, `BlogModule.Map`, `ServicesModule.Map`.
+3. Sau Build, theo đúng thứ tự: exception handler → status code pages → `ServicesModule.ConfigurePipeline(app)` (proxy tin cậy, khi TV3 có hook) → HTTPS redirection (bọc `!IsDevelopment`) → CORS → Authentication → Authorization → RateLimiter → `MapControllers` một lần.
+4. `IdentityModule.Map`, `BlogModule.Map`, `ServicesModule.Map` sau middleware.
 5. Xử lý `--task`, sau đó `Run`.
 
-Thứ tự thực tế mong muốn: exception handler, status code pages, `ServicesModule.ConfigurePipeline(app)` (khi TV3 có hook), HTTPS redirection, CORS, Authentication, Authorization, RateLimiter, `MapControllers` một lần, ba `Map` của module.
+**Trạng thái đang chạy (`186a9f9`)**: chưa có `ServicesModule.ConfigurePipeline`; `Program.cs` đang là exception handler → status code pages → HTTPS (khi không Development) → CORS → Authentication → Authorization → RateLimiter → `MapControllers` → `IdentityModule.Map` → CLI. Thứ tự trên là đích khi ghép, không phải mô tả hiện trạng.
 
 ### Health endpoint (TV3)
 
@@ -107,11 +107,12 @@ public static Task BlogModule.BackfillAsync(IServiceProvider services, Cancellat
 
 Xử lý trong `Program` sau Build, trước Run, trong một scope:
 
-| Task | Hành vi F0 | Exit code |
-|---|---|---|
-| `migrate` | `Database.MigrateAsync()` | 0 thành công, 1 lỗi |
-| `backfill` | `IdentityModule.BackfillAsync` | 0 thành công, 1 lỗi |
-| `bootstrap-admin` | Chưa cài, ném `NotSupportedException` | 1 |
+| Task | Hành vi F0 | Khi ghép (P0.4) | Exit code |
+|---|---|---|---|
+| `migrate` | `Database.MigrateAsync()` | Giữ nguyên | 0 thành công, 1 lỗi |
+| `backfill` | Chỉ `IdentityModule.BackfillAsync` (no-op) | `IdentityModule.BackfillAsync` rồi `BlogModule.BackfillAsync`, cùng một scope | 0 thành công, 1 lỗi |
+| `bootstrap-admin` | Chưa cài, ném `NotSupportedException` | Chưa cài ở F0; P2 cài `IdentityModule.BootstrapAdminAsync` | 1 |
+| Task khác / thiếu tên | Không hỗ trợ | Giữ nguyên | 2 |
 | Task khác / thiếu tên | Không hỗ trợ | 2 |
 
 Không khởi động web server khi chạy task. Không đưa mật khẩu vào argv; khi cài bootstrap dùng stdin kín.
