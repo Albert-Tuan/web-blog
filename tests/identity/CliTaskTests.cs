@@ -28,7 +28,8 @@ public sealed class CliTaskTests
 
         info.Environment["ASPNETCORE_ENVIRONMENT"] = "Testing";
         info.Environment["ASPNETCORE_URLS"] = $"http://127.0.0.1:{port}";
-        info.Environment["ConnectionStrings__BlogDatabase"] = $"Data Source={database}";
+        // Pooling=False: connection đóng ngay khi dispose, không cần ClearAllPools() toàn tiến trình.
+        info.Environment["ConnectionStrings__BlogDatabase"] = $"Data Source={database};Pooling=False";
 
         using var process = Process.Start(info)!;
         var stdout = process.StandardOutput.ReadToEndAsync();
@@ -54,7 +55,7 @@ public sealed class CliTaskTests
         {
             Assert.Equal(0, result.ExitCode);
             Assert.DoesNotContain("Now listening on", result.Output);
-            using var connection = new SqliteConnection($"Data Source={result.Database}");
+            using var connection = new SqliteConnection($"Data Source={result.Database};Pooling=False");
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='Users'";
@@ -62,7 +63,7 @@ public sealed class CliTaskTests
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
+            // Không còn pool nào mở cho file này nhờ Pooling=False.
             File.Delete(result.Database);
         }
     }

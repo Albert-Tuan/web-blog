@@ -24,8 +24,14 @@ export const routes = [
 | `order` | số | Tăng dần rồi theo path |
 
 - TV2 đọc manifest trong `App.jsx` và đặt route 404 cuối cùng. TV1 không sửa `App.jsx`.
-- Manifest của TV1 (đã có): `src/features/identity/routes.jsx` với `/login`, `/register`, `/account`.
-- F0 chưa nối manifest nên TV2 vẫn khai báo route trực tiếp trong `App.jsx`.
+- Manifest của TV1 (đã có): `src/features/identity/routes.jsx` với `/login`, `/register`, `/account`. `Component` là component thuần (ví dụ `Account`), không tự bọc `RequireAuth`; TV2 bọc theo `access`.
+- F0 chưa nối manifest nên TV2 vẫn khai báo route trực tiếp trong `App.jsx` (đã có `/account` bọc `RequireAuth`).
+
+## Chuyển hướng sau đăng nhập (F0)
+
+- Khách vào trang member → `/login` với `state.from = pathname + search`.
+- Sau đăng nhập, `AuthPage` chỉ nhận `from` nội bộ: bắt đầu bằng `/`, không `//`, không `\`, không quay lại `/login` hay `/register`; ngược lại về `/account`.
+- `/admin/login` chỉ là mục tiêu khi đã có route (P3). 403 hiện tại chỗ, không lặp redirect.
 
 ## `useAuth` (TV1 giữ)
 
@@ -56,7 +62,7 @@ Default export từ `src/auth/RequireAuth.jsx`:
 
 ## Thông báo lỗi HTTP (`apiError`)
 
-`src/api/client.js` giữ `withCredentials`, interceptor CSRF (lấy token mới trước mọi POST/PUT/PATCH/DELETE) và sự kiện `webblog:unauthorized` khi 401. `apiError` là thông báo chung theo ProblemDetails, không gắn câu riêng của bài viết:
+`src/api/client.js` giữ `withCredentials`, interceptor CSRF (lấy token mới trước mọi POST/PUT/PATCH/DELETE) và sự kiện `webblog:unauthorized` khi **401 ngoài `/auth/`** (không tự chuyển hướng mọi lỗi; 403 không đăng xuất). `apiError` là thông báo chung theo ProblemDetails, không gắn câu riêng của bài viết:
 
 | Status | Thông báo |
 |---|---|

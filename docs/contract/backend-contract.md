@@ -68,6 +68,12 @@ Thứ tự trong `Program.cs`:
 4. `IdentityModule.Map`, `BlogModule.Map`, `ServicesModule.Map`.
 5. Xử lý `--task`, sau đó `Run`.
 
+Thứ tự thực tế mong muốn: exception handler, status code pages, `ServicesModule.ConfigurePipeline(app)` (khi TV3 có hook), HTTPS redirection, CORS, Authentication, Authorization, RateLimiter, `MapControllers` một lần, ba `Map` của module.
+
+### Health endpoint (TV3)
+
+`GET /api/health/live` trả 200 khi tiến trình còn chạy. `GET /api/health/ready` trả 200 khi đủ điều kiện (DB kết nối được) và **503** khi chưa sẵn sàng. TV1 không sở hữu endpoint này, chỉ ghi để kiểm tra khi ghép.
+
 Không đăng ký trùng authentication, authorization, CORS hay middleware.
 
 ### ConfigurePipeline

@@ -5,7 +5,7 @@ import { startServers } from './host.js';
 let servers;
 const password = 'Browser test passphrase 2026!';
 test.beforeAll(async () => { servers = await startServers(); });
-test.afterAll(() => servers?.stop());
+test.afterAll(async () => { await servers?.stop(); });
 
 async function register(page, email) {
   await page.goto(servers.web + '/register');
@@ -62,6 +62,31 @@ test('Đăng nhập lại và redirect nội bộ theo returnUrl', async ({ page
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await page.waitForURL(servers.web + '/account');
+});
+
+test('Khách vào /blog/new → login → quay lại đúng path và query nội bộ', async ({ page }) => {
+  // Tạo tài khoản tổng hợp riêng (register tạo phiên ở F0), rồi đăng xuất để có phiên khách.
+  await register(page, 'binh2@example.test');
+  await page.waitForURL(servers.web + '/account');
+  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await page.waitForURL(servers.web + '/login');
+
+  await page.goto(servers.web + '/blog/new?from=identity-test');
+  await page.waitForURL(servers.web + '/login');
+  // returnUrl được giữ qua state.from, không nằm trong URL login.
+  await expect(page.getByRole('heading', { name: 'Đăng nhập' })).toBeVisible();
+
+  await page.getByLabel('Email', { exact: true }).fill('binh2@example.test');
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+
+  await page.waitForURL(url => {
+    const target = new URL(url);
+    return target.origin === new URL(servers.web).origin
+      && target.pathname === '/blog/new'
+      && target.searchParams.get('from') === 'identity-test';
+  });
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('Đồng bộ đăng xuất giữa hai tab', async ({ page, context }) => {

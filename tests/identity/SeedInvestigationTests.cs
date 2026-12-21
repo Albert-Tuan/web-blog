@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using WebBlog.Api.Data;
 using Xunit;
@@ -11,8 +10,9 @@ namespace Module.Tests;
 /// </summary>
 public sealed class SeedInvestigationTests
 {
+    // Pooling=False: connection đóng ngay khi dispose, không cần ClearAllPools() toàn tiến trình.
     private static BlogDbContext Open(string path) => new(new DbContextOptionsBuilder<BlogDbContext>()
-        .UseSqlite($"Data Source={path}").Options);
+        .UseSqlite($"Data Source={path};Pooling=False").Options);
 
     [Fact]
     public async Task EnsureCreated_on_a_brand_new_database_inserts_SeedPosts()
@@ -30,7 +30,6 @@ public sealed class SeedInvestigationTests
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
             File.Delete(path);
         }
     }
@@ -50,7 +49,6 @@ public sealed class SeedInvestigationTests
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
             File.Delete(path);
         }
     }
