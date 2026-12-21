@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using WebBlog.Api.Auth;
 using WebBlog.Api.Data;
 using WebBlog.Api.Models;
+using WebBlog.Api.Modules.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers(options => options.Filters.Add<ValidateCsrfFilter>());
@@ -57,6 +58,9 @@ var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string
 builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
     policy.WithOrigins(origins).WithMethods("GET", "POST", "PUT", "DELETE").AllowAnyHeader().AllowCredentials()));
 
+// Module hooks: mỗi module đăng ký dịch vụ của mình đúng một lần (không lặp authorization/CORS ở trên).
+IdentityModule.Add(builder);
+
 var app = builder.Build();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
@@ -66,6 +70,42 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 app.MapControllers();
+IdentityModule.Map(app);
+
+// CLI --task chạy một tác vụ rồi thoát, không khởi động web server.
+var taskIndex = args.ToList().FindIndex(arg => arg == "--task");
+if (taskIndex >= 0) return await RunTaskAsync(app, taskIndex + 1 < args.Length ? args[taskIndex + 1] : null);
 app.Run();
+return 0;
+
+static async Task<int> RunTaskAsync(WebApplication app, string? task)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var services = scope.ServiceProvider;
+    try
+    {
+        switch (task)
+        {
+            case "migrate":
+                await services.GetRequiredService<BlogDbContext>().Database.MigrateAsync();
+                break;
+            case "backfill":
+                await IdentityModule.BackfillAsync(services, CancellationToken.None);
+                break;
+            case "bootstrap-admin":
+                await IdentityModule.BootstrapAdminAsync(services, CancellationToken.None);
+                break;
+            default:
+                await Console.Error.WriteLineAsync($"Unknown task '{task}'. Supported: migrate, backfill, bootstrap-admin.");
+                return 2;
+        }
+        return 0;
+    }
+    catch (Exception error)
+    {
+        await Console.Error.WriteLineAsync($"Task '{task}' failed: {error.Message}");
+        return 1;
+    }
+}
 
 public partial class Program { }

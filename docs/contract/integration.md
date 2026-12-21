@@ -1,0 +1,56 @@
+# Tích hợp F0
+
+Baseline: `f19da537ec833a68776edf08795bffbb4b777bb3` (origin/main). Chưa ghi SHA F0 hoàn chỉnh vào [baseline.md](baseline.md) vì nhóm chưa ghép xong.
+
+## Trạng thái từng hạng mục
+
+| Hạng mục | Chủ | Contract | Implementation | Ghi chú |
+|---|---|---|---|---|
+| `Shared/Actor`, `ICurrentActor`, `IPremiumReader`, `IIdentityStats`, `IBlogStats`, `PageResult`, `SearchKey` | TV1 | Có | **Đã có** | `backend/WebBlog.Api/Shared/` |
+| `IdentityModule.Add/Map`, `BackfillAsync`, `BootstrapAdminAsync` | TV1 | Có | **Đã có** (F0) | Bootstrap ném lỗi có chủ đích |
+| `ICurrentActor` dựng từ principal | TV1 | Có | **Đã có** | F0: tên trung tính, role User |
+| `IIdentityStats` | TV1 | Có | **Đã có** (trả 0 tại F0) | P1 thay bằng truy vấn thật |
+| Policy `AdminOnly` + handler | TV1 | Có | **Đã có** | Từ chối mọi người khi chưa có role trong DB |
+| `TimeProvider.System` | TV1 | Có | **Đã có** | Đăng ký một lần trong `IdentityModule.Add` |
+| `ApplyConfigurationsFromAssembly` | TV1 | Có | **Đã có** | `BlogDbContext.OnModelCreating` |
+| CLI `--task` | TV1 | Có | **Đã có** | `migrate`, `backfill`, `bootstrap-admin` (lỗi), task lạ mã 2 |
+| `src/features/identity/routes.jsx` | TV1 | Có | **Đã có** | Chưa được TV2 render |
+| `RequireAuth` nhận `admin` | TV1 | Có | **Đã có** | Baseline đã có member guard |
+| `apiError` dùng chung | TV1 | Có | **Đã có** | Giữ interceptor CSRF và 401 event |
+| `BlogModule.Add/Map/BackfillAsync`, `IBlogStats` | TV2 | Có | **Chưa có** | Chưa gọi trong `Program.cs` |
+| Route collector trong `App.jsx`, `src/shared/index.js` | TV2 | Có | **Chưa có** | Manifest TV1 chưa được dùng |
+| `ServicesModule.Add/Map/ConfigurePipeline`, `IPremiumReader` | TV3 | Có | **Chưa có** | Chưa gọi trong `Program.cs` |
+| Health endpoint | TV3 | Chưa quy định đường dẫn | **Chưa có** | Không kiểm được health |
+| Google handler, MailKit, cấu hình `appsettings` | TV3 | Có (mục I4) | **Chưa có** | P2/P5 |
+
+## Lời gọi cần ghép khi hook có mặt
+
+Trong `backend/WebBlog.Api/Program.cs`:
+
+```csharp
+// trước builder.Build()
+BlogModule.Add(builder);
+ServicesModule.Add(builder);
+
+// sau builder.Build()
+ServicesModule.ConfigurePipeline(app);   // trước UseHttpsRedirection
+BlogModule.Map(app);
+ServicesModule.Map(app);
+```
+
+## Cách kiểm tra lại sau khi ghép
+
+1. `dotnet build backend/WebBlog.Api`
+2. `dotnet test tests/identity/Module.Tests.csproj`
+3. `python3 scripts/smoke-api.py`
+4. `python3 tests/identity/http_checks.py`
+5. `npx playwright test --config tests/identity/ui/playwright.config.js`
+
+## Bằng chứng F0 hiện tại
+
+- `dotnet build`: 0 warning, 0 error.
+- `dotnet test tests/identity/Module.Tests.csproj`: toàn bộ ca qua.
+- `dotnet ef migrations has-pending-model-changes`: không đổi schema.
+- `scripts/smoke-api.py`: PASS 92 HTTP checks.
+- `tests/identity/http_checks.py`: PASS 12 checks.
+- `npx playwright test --config tests/identity/ui/playwright.config.js`: xem báo cáo P0-R2.
