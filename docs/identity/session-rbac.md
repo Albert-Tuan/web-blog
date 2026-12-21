@@ -46,7 +46,7 @@ sequenceDiagram
     end
 ```
 
-Hiện `SessionCookieEvents` dùng `SessionValidator` để kiểm phiên (session_id, chủ phiên, `ExpiresAt > now`, `IsActive`, `DeletedAt IS NULL`) và từ chối principal không hợp lệ; principal vẫn được tạo một lần trong `AuthController` với `Name = Email` và chưa có role claim. Vì vậy test role tổng hợp chưa phải bằng chứng đăng nhập Admin thật; admin thật cần phiên thật với role từ DB (P1.4).
+Hiện (P1.4) `SessionCookieEvents` dùng `SessionValidator` để xác minh phiên (session_id, chủ phiên, `ExpiresAt > now`, `IsActive`, `DeletedAt IS NULL`) bằng một truy vấn, đọc thêm `EmailConfirmed`, `DisplayName`, `Roles.Code` và **dựng lại principal từ DB** mỗi request: `Name` = tên công khai (không phải email), `Role` = `Roles.Code` từ DB: `User` cho mọi tài khoản hoạt động, `Admin` chỉ khi tài khoản hoạt động, chưa xóa và đã xác nhận email. Không gia hạn ticket hay hạn phiên. `CurrentActor` và `AdminOnly` đọc từ principal đó, không truy vấn lại DB. Admin-login và role thật đầy đủ vẫn cần P3/P4.
 
 Cookie: `WebBlog.Auth` HttpOnly, SameSite Strict, 8 giờ, không sliding, Secure tùy môi trường; `WebBlog.Csrf` đi kèm antiforgery. `session_id` nằm trong cookie mã hóa, không trả JSON.
 

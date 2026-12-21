@@ -2,6 +2,16 @@
 
 Mọi thay đổi thêm field tùy chọn, đổi status code, đổi chữ ký đều ghi ở đây. TV1 là chủ file; chủ module liên quan phải đồng ý trước.
 
+## P1.4 (21/12/2026) · principal từ DB, tên công khai và role
+
+- `SessionCookieEvents`/`SessionValidator`: mỗi request có cookie được xác minh bằng **một truy vấn** (session_id, chủ phiên, `ExpiresAt > now`, `IsActive`, `DeletedAt IS NULL`, `EmailConfirmed`, `DisplayName`, `Roles.Code`) và **principal được dựng lại từ DB**. Không gia hạn ticket hay hạn phiên (`ShouldRenew = false`, `AllowRefresh = false`, hạn tuyệt đối 8 giờ giữ nguyên).
+- **Đổi ý nghĩa `ClaimTypes.Name`:** từ email sang tên hiển thị công khai; tên trống hoặc giống email dùng `Thành viên {id}`. `NameIdentifier` và `session_id` giữ nguyên.
+- **Claim `ClaimTypes.Role`:** lấy đúng `Roles.Code` từ DB. Admin chỉ khi tài khoản `IsActive`, `DeletedAt IS NULL` và `EmailConfirmed = true`; Admin chưa xác nhận không nhận claim Admin và không bị gán role khác. User (kể cả chưa xác nhận ở P1) giữ claim `User`. P1 vẫn cho user thường chưa xác nhận dùng phiên; P2 mới chặn đăng nhập chung.
+- `IdentityStats.ActiveUsersAsync`: đếm `IsActive && EmailConfirmed && DeletedAt == null` (cả User và Admin), khác `memberCount` ở P4.
+- `UserResponse` **không đổi** (vẫn `id, email, createdAt`).
+- **Ảnh hưởng liên module:** `PostsController` tạo bài với `Author = User.Identity.Name` nên bài mới lưu tên công khai thay vì email. TV2 phải đồng bộ `Post.Author`/`PostResponse`, snapshot tên công khai và xử lý bài cũ; TV3 phải cập nhật `scripts/smoke-api.py` (dòng 145 đang kỳ vọng email).
+- Test `P14-01..11`; `P13SessionServiceTests` chuyển sang `SessionValidator.ValidateAsync`.
+
 ## P1.2 (21/12/2026) · chuẩn hóa và backfill Identity
 
 - `IdentityModule.BackfillAsync` không còn no-op: đọc theo lô 200 dòng (keyset theo `Id`), chỉ cập nhật `Users.SearchText` khi khác, mỗi lô một transaction, chạy lại hội tụ.

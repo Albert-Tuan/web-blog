@@ -127,13 +127,14 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
 
     private async Task SignInAsync(AppUser user, AuthSession session)
     {
-        var identity = new ClaimsIdentity([
-            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-            new Claim(ClaimTypes.Name, user.Email),
-            new Claim("session_id", session.Id)
-        ], CookieAuthenticationDefaults.AuthenticationScheme);
+        // Cùng quy tắc dựng principal với SessionValidator ở request sau (tên công khai, role hợp lệ).
+        var roleCode = await db.Roles.Where(role => role.Id == user.RoleId).Select(role => role.Code)
+            .SingleOrDefaultAsync();
+        var principal = SessionValidator.BuildPrincipal(new SessionIdentity(user.Id,
+            SessionValidator.PublicName(user.Id, user.DisplayName),
+            SessionValidator.ResolvedRole(roleCode, user.EmailConfirmed), session.Id));
         await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
-            new ClaimsPrincipal(identity), new AuthenticationProperties
+            principal, new AuthenticationProperties
             {
                 IsPersistent = true, ExpiresUtc = new DateTimeOffset(session.ExpiresAt), AllowRefresh = false
             });

@@ -17,10 +17,17 @@ public class SessionCookieEvents(SessionValidator validator) : CookieAuthenticat
     public override async Task ValidatePrincipal(CookieValidatePrincipalContext context)
     {
         var principal = context.Principal;
-        var valid = principal is not null && await validator.IsValidAsync(
-            principal.FindFirstValue("session_id"), principal.FindFirstValue(ClaimTypes.NameIdentifier),
+        var identity = await validator.ValidateAsync(
+            principal?.FindFirstValue("session_id"), principal?.FindFirstValue(ClaimTypes.NameIdentifier),
             context.HttpContext.RequestAborted);
-        if (valid) return;
+
+        if (identity is not null)
+        {
+            // Principal dựng lại từ dữ liệu DB hiện hành (tên, role). Không gia hạn ticket hay hạn phiên.
+            context.ReplacePrincipal(SessionValidator.BuildPrincipal(identity));
+            context.ShouldRenew = false;
+            return;
+        }
 
         // Chỉ từ chối, không xóa hàng phiên: một cặp ID không khớp không được phép
         // ảnh hưởng tới phiên của người khác.

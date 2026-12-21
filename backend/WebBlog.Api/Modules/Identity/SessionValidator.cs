@@ -1,23 +1,68 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
 using WebBlog.Api.Data;
 
 namespace WebBlog.Api.Modules.Identity;
 
+/// <summary>Dữ liệu tối thiểu đã xác minh của một phiên để dựng principal.</summary>
+public sealed record SessionIdentity(int UserId, string PublicName, string? RoleCode, string SessionId);
+
 /// <summary>
-/// Kiểm một danh tính cookie có còn hợp lệ không, bằng đúng một truy vấn:
-/// session_id khớp hàng phiên, phiên thuộc đúng user trong claim, chưa hết hạn,
-/// và user còn hoạt động (IsActive) và chưa xóa mềm (DeletedAt IS NULL).
-/// Chỉ đọc, không bao giờ xóa phiên vì một cặp ID không khớp.
+/// Kiểm cookie ứng dụng bằng một truy vấn: session_id khớp hàng phiên, phiên thuộc đúng user
+/// trong claim, chưa hết hạn, user còn hoạt động và chưa xóa mềm. Trả dữ liệu dựng principal
+/// từ DB hiện hành; chỉ đọc, không gia hạn ticket/hạn phiên và không xóa phiên của ai.
 /// </summary>
 public sealed class SessionValidator(BlogDbContext db, TimeProvider time)
 {
-    public async Task<bool> IsValidAsync(string? sessionId, string? userIdClaim, CancellationToken ct)
+    /// <summary>
+    /// Role claim từ DB. Admin chỉ khi đã xác nhận email (P1); Admin chưa xác nhận không nhận
+    /// claim Admin và cũng không bị tự gán role khác. Role khác (User) giữ nguyên.
+    /// P2 mới chặn đăng nhập chung cho tài khoản chưa xác nhận.
+    /// </summary>
+    public static string? ResolvedRole(string? roleCode, bool emailConfirmed) =>
+        string.IsNullOrEmpty(roleCode) ? null
+            : roleCode == "Admin" ? (emailConfirmed ? "Admin" : null)
+            : roleCode;
+
+    /// <summary>Tên hiển thị công khai, không bao giờ lộ email; dùng chung với CurrentActor.</summary>
+    public static string PublicName(int userId, string? displayName) =>
+        string.IsNullOrWhiteSpace(displayName) || displayName.Contains('@')
+            ? $"Thành viên {userId}"
+            : displayName;
+
+    /// <summary>Quy tắc dựng principal duy nhất, dùng cả khi cấp phiên lẫn khi xác minh request sau.</summary>
+    public static ClaimsPrincipal BuildPrincipal(SessionIdentity identity)
     {
-        if (string.IsNullOrEmpty(sessionId) || !int.TryParse(userIdClaim, out var userId)) return false;
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, identity.UserId.ToString()),
+            new(ClaimTypes.Name, identity.PublicName),
+            new("session_id", identity.SessionId)
+        };
+        if (identity.RoleCode is not null) claims.Add(new Claim(ClaimTypes.Role, identity.RoleCode));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+    }
+
+    public async Task<SessionIdentity?> ValidateAsync(string? sessionId, string? userIdClaim, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(sessionId) || !int.TryParse(userIdClaim, out var userId)) return null;
         var now = time.GetUtcNow().UtcDateTime;
 
-        return await db.AuthSessions.AsNoTracking().AnyAsync(session =>
-            session.Id == sessionId && session.UserId == userId && session.ExpiresAt > now &&
-            db.Users.Any(user => user.Id == session.UserId && user.IsActive && user.DeletedAt == null), ct);
+        // Một truy vấn validation: phiên + user + role + cờ xác nhận email.
+        var state = await db.AuthSessions.AsNoTracking()
+            .Where(session => session.Id == sessionId && session.UserId == userId && session.ExpiresAt > now)
+            .Join(db.Users.AsNoTracking().Where(user => user.IsActive && user.DeletedAt == null),
+                session => session.UserId, user => user.Id,
+                (session, user) => new
+                {
+                    SessionId = session.Id, UserId = user.Id, user.DisplayName, user.EmailConfirmed,
+                    RoleCode = db.Roles.Where(role => role.Id == user.RoleId).Select(role => role.Code).FirstOrDefault()
+                })
+            .SingleOrDefaultAsync(ct);
+        if (state is null) return null;
+
+        return new SessionIdentity(state.UserId, PublicName(state.UserId, state.DisplayName),
+            ResolvedRole(state.RoleCode, state.EmailConfirmed), state.SessionId);
     }
 }

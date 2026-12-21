@@ -47,11 +47,11 @@ public sealed class P13SessionServiceTests
             var claim = (await db.Users.AsNoTracking().SingleAsync()).Id.ToString();
 
             // Ngay trước hạn: hợp lệ. Đúng bằng now: hết hạn. Sau now: hết hạn.
-            Assert.True(await validator.IsValidAsync(sessionId, claim, CancellationToken.None));
+            Assert.NotNull(await validator.ValidateAsync(sessionId, claim, CancellationToken.None));
             time.UtcNow = now.AddSeconds(1);
-            Assert.False(await validator.IsValidAsync(sessionId, claim, CancellationToken.None));
+            Assert.Null(await validator.ValidateAsync(sessionId, claim, CancellationToken.None));
             time.UtcNow = now.AddSeconds(2);
-            Assert.False(await validator.IsValidAsync(sessionId, claim, CancellationToken.None));
+            Assert.Null(await validator.ValidateAsync(sessionId, claim, CancellationToken.None));
         }
         finally
         {
@@ -73,16 +73,16 @@ public sealed class P13SessionServiceTests
             await using var db = P11Db.Open(path);
             var validator = new SessionValidator(db, TimeProvider.System);
 
-            Assert.False(await validator.IsValidAsync(null, ownerId.ToString(), CancellationToken.None));      // thiếu session
-            Assert.False(await validator.IsValidAsync("", ownerId.ToString(), CancellationToken.None));        // rỗng
-            Assert.False(await validator.IsValidAsync(sessionId, null, CancellationToken.None));               // thiếu claim id
-            Assert.False(await validator.IsValidAsync(sessionId, "không-phải-số", CancellationToken.None));    // sai kiểu
-            Assert.False(await validator.IsValidAsync(sessionId, otherId.ToString(), CancellationToken.None)); // sai chủ
-            Assert.False(await validator.IsValidAsync(Guid.NewGuid().ToString("N"), ownerId.ToString(), CancellationToken.None)); // không có dòng
+            Assert.Null(await validator.ValidateAsync(null, ownerId.ToString(), CancellationToken.None));      // thiếu session
+            Assert.Null(await validator.ValidateAsync("", ownerId.ToString(), CancellationToken.None));        // rỗng
+            Assert.Null(await validator.ValidateAsync(sessionId, null, CancellationToken.None));               // thiếu claim id
+            Assert.Null(await validator.ValidateAsync(sessionId, "không-phải-số", CancellationToken.None));    // sai kiểu
+            Assert.Null(await validator.ValidateAsync(sessionId, otherId.ToString(), CancellationToken.None)); // sai chủ
+            Assert.Null(await validator.ValidateAsync(Guid.NewGuid().ToString("N"), ownerId.ToString(), CancellationToken.None)); // không có dòng
 
             // Cặp ID không khớp không được phép xóa phiên của chủ thật.
             Assert.Equal(1, await db.AuthSessions.CountAsync(s => s.Id == sessionId && s.UserId == ownerId));
-            Assert.True(await validator.IsValidAsync(sessionId, ownerId.ToString(), CancellationToken.None));
+            Assert.NotNull(await validator.ValidateAsync(sessionId, ownerId.ToString(), CancellationToken.None));
         }
         finally
         {

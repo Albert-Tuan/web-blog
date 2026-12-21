@@ -180,6 +180,28 @@ Ca xUnit P13 nằm trong `tests/identity/P13*Tests.cs`; chạy trên SQLite tạ
 Chưa chứng minh ở P1.3: T-S-4 (403 `forbidden` cần role thật, P1.4), T-S-5/T-S-7 (UI), T-S-6 (claim Name = DisplayName, P1.4), T-S-12/T-S-13/T-S-14 (chặn email xác nhận, P2), T-S-15 (admin-login, P3), T-R-9 (admin-login), T-A-1/T-A-6 (hai kết nối Admin cạnh tranh, P4).
 Hai client HTTP không chứng minh đồng bộ UI hai tab.
 
+### Đối chiếu P1.4 · principal, Actor, AdminOnly, stats
+
+Ca xUnit P14 nằm trong `tests/identity/P14*Tests.cs`; host dùng hai route **chỉ trong test host** (`/test/actor`, `/test/admin-only`) với middleware, cookie và policy thật, không thêm endpoint vào API.
+
+| Ca P14 | Minh chứng thật | Tầng / giới hạn |
+|---|---|---|
+| P14-01 | Khách đọc public 200; Actor `(null,null,false)`; Admin resource 401 `session_invalid` | HTTP thật |
+| P14-02 | User tên giống Admin: Actor là User, AdminOnly 403 `forbidden`, me 200 | HTTP thật |
+| P14-03 | Admin xác nhận trong DB fixture login thật → role Admin, AdminOnly 200 | HTTP thật, không phải admin-login P3 |
+| P14-04 | User chưa xác nhận register 201 + phiên; Admin chưa xác nhận không có claim Admin, AdminOnly 403 | HTTP thật |
+| P14-05 | Đổi DisplayName trong context khác: request sau thấy tên mới, fallback khi tên là email, hạn DB không tăng, login lại đúng | HTTP thật |
+| P14-06 | Hạ role trực tiếp khi phiên còn → mất quyền Admin, me 200; khóa/xóa mềm → 401 | HTTP thật |
+| P14-07 | Tạo bài qua API thật: `AuthorId` đúng, `Author` = tên công khai | HTTP thật + DB |
+| P14-08 | Stats DB trống 0; 1 User + 1 Admin đủ điều kiện, thêm khóa/xóa/chưa xác nhận → 2; nhiều phiên vẫn 2 | Service thật |
+| P14-09 | Tài khoản không mật khẩu được đếm; cancellation ném; DB lỗi ném, không trả 0 | Service thật |
+| P14-10 | Regression P11–P13, DTO ba trường, CSRF, hạn 8 giờ, model không đổi | Suite |
+| P14-11 | Rehash lỗi: 500, không cookie, không phiên mới, hash cũ giữ (context mới) | HTTP thật + DB |
+| P14-12 | Interceptor đếm SQL: validation đúng 1 SELECT; Actor/AdminOnly thêm 0 | Service thật, đo runtime |
+| P14-13 | User có claim `User`; Admin chưa xác nhận không có claim Admin; xác nhận email → claim Admin ở request sau | HTTP thật |
+
+T-S-4 và T-S-6 đã đạt ở tầng policy/HTTP thật trong host test (route Admin thật thuộc P4). T-A-1/T-A-6 ở P1.5/P4; T-S-12..14 tại P2; T-S-15/T-R-9 tại P3.
+
 ### Danh sách bổ sung ở P1-PREP-R1
 
 Các khoảng T-M-1..3, T-BF-1..7, T-S-8..15, T-N-1..4, T-Q-1..4, T-A-6..8 phản hồi các quyết định D17–D21. Tổng theo khoảng là 29 ID; báo cáo trước ghi "26 ca mới" (sau khi tách 3 ca BF cũ) là số liệu chưa khớp và **chưa xác minh được** vì không còn phiên bản trước để đối chiếu. Đếm thực tế trong file này: xem phần [Đếm ca](#đếm-ca-d27).
