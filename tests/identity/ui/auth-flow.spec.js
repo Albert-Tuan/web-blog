@@ -39,7 +39,7 @@ test('Đăng ký hợp lệ → /account, refresh giữ phiên, logout', async (
   await expect(page.getByRole('heading', { name: 'Tài khoản của bạn' })).toBeVisible();
   await expect(page.getByRole('main').getByText('an@example.test')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Đăng xuất', exact: true }).click(); // Header cũng có nút Đăng xuất; chỉ chọn nút trong nội dung trang.
   await page.waitForURL(servers.web + '/login');
   await page.goto(servers.web + '/account');
   await page.waitForURL(servers.web + '/login'); // Đã đăng xuất thì không vào member.
@@ -53,7 +53,7 @@ test('Trang member khi chưa đăng nhập → /login', async ({ page }) => {
 test('Đăng nhập lại và redirect nội bộ theo returnUrl', async ({ page }) => {
   await register(page, 'binh@example.test');
   await page.waitForURL(servers.web + '/account');
-  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Đăng xuất', exact: true }).click(); // Header cũng có nút Đăng xuất; chỉ chọn nút trong nội dung trang.
   await page.waitForURL(servers.web + '/login');
 
   await page.goto(servers.web + '/account'); // Bị đẩy về login kèm returnUrl nội bộ.
@@ -68,7 +68,7 @@ test('Khách vào /blog/new → login → quay lại đúng path và query nội
   // Tạo tài khoản tổng hợp riêng (register tạo phiên ở F0), rồi đăng xuất để có phiên khách.
   await register(page, 'binh2@example.test');
   await page.waitForURL(servers.web + '/account');
-  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Đăng xuất', exact: true }).click(); // Header cũng có nút Đăng xuất; chỉ chọn nút trong nội dung trang.
   await page.waitForURL(servers.web + '/login');
 
   await page.goto(servers.web + '/blog/new?from=identity-test');
@@ -97,7 +97,7 @@ test('Đồng bộ đăng xuất giữa hai tab', async ({ page, context }) => {
   await second.goto(servers.web + '/account');
   await expect(second.getByRole('heading', { name: 'Tài khoản của bạn' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Đăng xuất', exact: true }).click(); // Header cũng có nút Đăng xuất; chỉ chọn nút trong nội dung trang.
   await page.waitForURL(servers.web + '/login');
   await second.waitForURL(servers.web + '/login'); // Tab còn lại cập nhật qua sự kiện storage.
 });
