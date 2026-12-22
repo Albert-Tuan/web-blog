@@ -1,5 +1,5 @@
 // Real-browser auth/CRUD integration test with disposable DB and two browser users.
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -73,9 +73,19 @@ try {
   await page.goto(web + '/blog/new');
   await page.waitForURL(web + '/login');
   await page.locator('.auth-card').getByRole('link', { name: 'Đăng ký', exact: true }).click();
-  await page.getByLabel('Email', { exact: true }).fill('alice@example.com');
+  // Chờ form đăng ký thật sự sẵn sàng (URL, heading, ô xác nhận, email editable) trước khi nhập.
+  // Trước đây điền ngay sau click nên đôi khi rơi vào form đăng nhập đang chuyển.
+  await page.waitForURL(web + '/register');
+  await page.getByRole('heading', { name: 'Tạo tài khoản' }).waitFor();
+  await page.getByLabel('Nhập lại mật khẩu').waitFor();
+  const email = page.getByLabel('Email', { exact: true });
+  await email.waitFor();
+  await expect.poll(() => email.isEditable()).toBe(true);
+  await email.fill('alice@example.com');
   await page.getByLabel('Mật khẩu', { exact: true }).fill('short');
   assert.equal(await page.getByLabel('Mật khẩu', { exact: true }).evaluate(input => input.checkValidity()), false);
+  // Email vẫn còn nguyên sau khi form đổi trạng thái.
+  assert.equal(await email.inputValue(), 'alice@example.com');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByLabel('Nhập lại mật khẩu').fill('does not match');
   await page.getByRole('button', { name: 'Đăng ký', exact: true }).click();
@@ -134,7 +144,8 @@ try {
   await secondTab.goto(web + '/account');
   await secondTab.getByRole('heading', { name: 'Tài khoản của bạn' }).waitFor();
   await page.goto(web + '/account');
-  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  // Header cũng có nút Đăng xuất; chỉ chọn nút trong nội dung trang tài khoản.
+  await page.getByRole('main').getByRole('button', { name: 'Đăng xuất', exact: true }).click();
   await page.waitForURL(web + '/login');
   await secondTab.waitForURL(web + '/login');
   assert.equal(await page.evaluate(() => localStorage.getItem('webblog.user')), null);
@@ -170,7 +181,9 @@ try {
   await page.waitForURL(web + '/blog');
   await page.goto(article);
   await page.getByRole('alert').waitFor();
-  assert.match(await page.getByRole('alert').innerText(), /Không tìm thấy/);
+  // apiError dùng chung đọc ProblemDetails: 404 có thể là title "Not Found" hoặc câu tiếng Việt.
+  assert.match(await page.getByRole('alert').innerText(), /Không tìm thấy|Not Found/);
+  assert.equal(await page.getByRole('heading', { name: 'Alice đã sửa' }).count(), 0);
   // A forged user cache after cookie removal cannot enter protected routes.
   await alice.clearCookies();
   await page.evaluate(() => localStorage.setItem('webblog.user', JSON.stringify({ id: 1, email: 'forged@example.com', createdAt: '2026-01-01' })));
