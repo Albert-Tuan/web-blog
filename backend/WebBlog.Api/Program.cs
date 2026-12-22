@@ -9,6 +9,7 @@ using WebBlog.Api.Data;
 using WebBlog.Api.Models;
 using WebBlog.Api.Modules.Blog;
 using WebBlog.Api.Modules.Identity;
+using WebBlog.Api.Modules.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers(options => options.Filters.Add<ValidateCsrfFilter>());
@@ -62,18 +63,14 @@ builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
 // Module hooks: mỗi module đăng ký dịch vụ của mình đúng một lần (không lặp authorization/CORS ở trên).
 IdentityModule.Add(builder);
 BlogModule.Add(builder);
+ServicesModule.Add(builder);
 
 var app = builder.Build();
-app.UseExceptionHandler();
-app.UseStatusCodePages();
-if (!app.Environment.IsDevelopment()) app.UseHttpsRedirection();
-app.UseCors("Frontend");
-app.UseAuthentication();
-app.UseAuthorization();
-app.UseRateLimiter();
-app.MapControllers();
+// Thứ tự pipeline dùng chung do TV3 giữ trong ServicesPipeline (một lời gọi, không lặp middleware).
+app.UseContractPipeline();
 IdentityModule.Map(app);
 BlogModule.Map(app);
+ServicesModule.Map(app);
 
 // CLI --task chạy một tác vụ rồi thoát, không khởi động web server.
 var taskIndex = args.ToList().FindIndex(arg => arg == "--task");
@@ -95,6 +92,7 @@ static async Task<int> RunTaskAsync(WebApplication app, string? task)
             case "backfill":
                 await IdentityModule.BackfillAsync(services, CancellationToken.None);
                 await BlogModule.BackfillAsync(services, CancellationToken.None);
+                await ServicesModule.BackfillAsync(services, CancellationToken.None);
                 break;
             case "bootstrap-admin":
                 await IdentityModule.BootstrapAdminAsync(services, CancellationToken.None);

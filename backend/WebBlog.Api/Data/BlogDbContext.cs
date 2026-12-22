@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using WebBlog.Api.Models;
+using WebBlog.Api.Modules.Blog.Data;
 
 namespace WebBlog.Api.Data;
 
@@ -11,18 +12,8 @@ public class BlogDbContext(DbContextOptions<BlogDbContext> options) : DbContext(
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        var post = modelBuilder.Entity<Post>();
-        post.Property(p => p.Title).HasMaxLength(200).IsRequired();
-        post.Property(p => p.Excerpt).HasMaxLength(500).IsRequired();
-        post.Property(p => p.Content).HasMaxLength(100000).IsRequired();
-        post.Property(p => p.Author).HasMaxLength(254).IsRequired();
-        post.HasOne<AppUser>().WithMany().HasForeignKey(p => p.AuthorId).OnDelete(DeleteBehavior.SetNull);
-        post.HasIndex(p => p.PublishedAt);
-        post.Property(p => p.PublishedAt).HasConversion(
-            value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
-        // EF Core stores this primitive collection as JSON in SQLite.
-        post.Property(p => p.Tags).IsRequired();
-        post.HasData(SeedPosts.All);
+        // Post mapping do TV2 giữ trong Modules/Blog/Data/PostMapping.cs; nối đúng một lần ở P0.4.
+        PostMapping.Configure(modelBuilder.Entity<Post>());
 
         var user = modelBuilder.Entity<AppUser>();
         user.Property(u => u.Email).HasMaxLength(254).IsRequired();
