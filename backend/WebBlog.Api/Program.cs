@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using WebBlog.Api.Auth;
 using WebBlog.Api.Data;
 using WebBlog.Api.Models;
+using WebBlog.Api.Modules.Blog;
 using WebBlog.Api.Modules.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -60,6 +61,7 @@ builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
 
 // Module hooks: mỗi module đăng ký dịch vụ của mình đúng một lần (không lặp authorization/CORS ở trên).
 IdentityModule.Add(builder);
+BlogModule.Add(builder);
 
 var app = builder.Build();
 app.UseExceptionHandler();
@@ -71,6 +73,7 @@ app.UseAuthorization();
 app.UseRateLimiter();
 app.MapControllers();
 IdentityModule.Map(app);
+BlogModule.Map(app);
 
 // CLI --task chạy một tác vụ rồi thoát, không khởi động web server.
 var taskIndex = args.ToList().FindIndex(arg => arg == "--task");
@@ -91,6 +94,7 @@ static async Task<int> RunTaskAsync(WebApplication app, string? task)
                 break;
             case "backfill":
                 await IdentityModule.BackfillAsync(services, CancellationToken.None);
+                await BlogModule.BackfillAsync(services, CancellationToken.None);
                 break;
             case "bootstrap-admin":
                 await IdentityModule.BootstrapAdminAsync(services, CancellationToken.None);

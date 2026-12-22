@@ -1,60 +1,61 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import Home from './pages/Home';
-import About from './pages/About';
-import Blog from './pages/Blog';
-import Tags from './pages/Tags';
-import Contact from './pages/Contact';
-import PostDetail from './pages/PostDetail';
-import PostEditor from './pages/PostEditor';
-import AuthPage from './pages/AuthPage';
-import Account from './pages/Account';
+import { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
 import RequireAuth from './auth/RequireAuth';
-import Header from './components/Header';
-import Footer from './components/Footer';
+import SiteLayout from './components/layouts/SiteLayout';
+import AdminLayout from './components/layouts/AdminLayout';
+import { routeManifest, duplicatePaths } from './shared/routes';
 import './index.css';
 
+function NotFound() {
+  return (
+    <main className="main-content">
+      <div className="container text-center">
+        <h1>404 - Trang không tìm thấy</h1>
+        <p>Trang bạn đang tìm kiếm không tồn tại.</p>
+        <Link to="/">← Quay về trang chủ</Link>
+      </div>
+    </main>
+  );
+}
+
+// Bọc theo access: member/admin qua RequireAuth (admin=true khi access === 'admin'),
+// public giữ nguyên. Không bọc hai lần vì manifest không tự bọc guard.
+function Guarded({ access, children }) {
+  if (access === 'member' || access === 'admin') {
+    return <RequireAuth admin={access === 'admin'}>{children}</RequireAuth>;
+  }
+  return children;
+}
+
+// Layout theo route: admin cho layout === 'admin', còn lại là site (trang /admin/login sau này vẫn dùng site).
+function Wrap({ layout, children }) {
+  return layout === 'admin' ? <AdminLayout>{children}</AdminLayout> : <SiteLayout>{children}</SiteLayout>;
+}
+
 function App() {
+  // Cảnh báo sớm khi hai module cùng khai báo một path; không chặn chạy ở F0.
+  useEffect(() => {
+    const duplicates = duplicatePaths();
+    if (duplicates.length > 0) console.warn('Route manifest trùng path:', duplicates.join(', '));
+  }, []);
+
   return (
     <BrowserRouter>
-      <Header />
       <Routes>
-        <Route path="/login" element={<AuthPage key="login" mode="login" />} />
-        <Route path="/register" element={<AuthPage key="register" mode="register" />} />
-        <Route path="/account" element={<RequireAuth><Account /></RequireAuth>} />
-        {/* Home page - http://localhost:5173/ */}
-        <Route path="/" element={<Home />} />
-        
-        {/* About page - http://localhost:5173/about */}
-        <Route path="/about" element={<About />} />
-        
-        {/* Blog list page - http://localhost:5173/blog */}
-        <Route path="/blog" element={<Blog />} />
-        
-        {/* Single post page - http://localhost:5173/blog/:id */}
-        <Route path="/blog/new" element={<RequireAuth><PostEditor /></RequireAuth>} />
-        <Route path="/blog/:id/edit" element={<RequireAuth><PostEditor /></RequireAuth>} />
-        <Route path="/blog/:id" element={<PostDetail />} />
-        
-        {/* Tags page - http://localhost:5173/tags */}
-        <Route path="/tags" element={<Tags />} />
-        
-        {/* Contact page - http://localhost:5173/contact */}
-        <Route path="/contact" element={<Contact />} />
-        
-        {/* 404 - Not Found */}
-        <Route path="*" element={
-          <div style={{ 
-            textAlign: 'center', 
-            padding: '4rem 2rem',
-            minHeight: '100vh'
-          }}>
-            <h1>404 - Trang không tìm thấy</h1>
-            <p>Trang bạn đang tìm kiếm không tồn tại.</p>
-            <a href="/">← Quay về trang chủ</a>
-          </div>
-        } />
+        {routeManifest.map(route => {
+          const { path, Component, element } = route;
+          const content = element ?? <Component />;
+          return (
+            <Route
+              key={path}
+              path={path}
+              element={<Wrap layout={route.layout}><Guarded access={route.access}>{content}</Guarded></Wrap>}
+            />
+          );
+        })}
+        {/* 404 luôn đặt cuối cùng sau mọi manifest. */}
+        <Route path="*" element={<SiteLayout><NotFound /></SiteLayout>} />
       </Routes>
-      <Footer />
     </BrowserRouter>
   );
 }
