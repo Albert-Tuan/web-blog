@@ -94,7 +94,7 @@ Mọi ca dưới đây CHƯA CHẠY. Cột "Mong đợi" ghi HTTP và trạng th
 | T-A-7 | Writer khác giữ lock lâu | Gửi thao tác admin | Retry giới hạn, hết lượt **503** | Không ghi dở | API | TV1 |
 | T-A-8 | SQLite tạm trong bộ nhớ, bảng fixture riêng | Giữ reader đọc dở; `DROP TABLE` bảng fixture trên cùng connection | – | `SQLITE_LOCKED` mã 6 (nếu provider trả mã); đóng reader rồi `DROP TABLE` lại thành công | DB | TV1 |
 
-Chỉ T-A-1 và T-A-6 dùng chung một file DB test cho hai kết nối; các ca khác DB riêng.
+Chỉ T-A-1, T-A-6 và T-A-7 dùng chung một file DB test cho hai kết nối; các ca khác DB riêng. (Đính chính: trước đây ghi thiếu T-A-7, vốn cần writer độc lập giữ lock trên cùng DB với service.)
 
 T-A-8 là **provider-level test** kiểm hành vi SQLite/EF khi `SQLITE_LOCKED` (mã 6), không phải kiểm thử nghiệp vụ Admin cuối. Kịch bản: SQLite database tạm trong bộ nhớ → tạo bảng fixture riêng → mở reader đọc dở, chưa đóng → `DROP TABLE` bảng fixture trên cùng connection → xác nhận `SQLITE_LOCKED` (mã 6 nếu provider trả về) → đóng reader → `DROP TABLE` lại thành công. Technical Leader đã thử trực tiếp trên SQLite 3.55.0: `ALTER TABLE ADD COLUMN` và `ALTER TABLE RENAME COLUMN` với reader mở **thành công**, chỉ `DROP TABLE` với reader đọc dở mới trả `SQLITE_LOCKED (6)`. Vẫn cần kiểm chứng lại với `Microsoft.Data.Sqlite` khi triển khai. Chưa viết test code ở lượt này.
 
@@ -205,6 +205,55 @@ T-S-4 và T-S-6 đã đạt ở tầng policy/HTTP thật trong host test (route
 ### Danh sách bổ sung ở P1-PREP-R1
 
 Các khoảng T-M-1..3, T-BF-1..7, T-S-8..15, T-N-1..4, T-Q-1..4, T-A-6..8 phản hồi các quyết định D17–D21. Tổng theo khoảng là 29 ID; báo cáo trước ghi "26 ca mới" (sau khi tách 3 ca BF cũ) là số liệu chưa khớp và **chưa xác minh được** vì không còn phiên bản trước để đối chiếu. Đếm thực tế trong file này: xem phần [Đếm ca](#đếm-ca-d27).
+
+### Đối chiếu P1.5 · transaction quản trị, concurrency, provider
+
+Ca xUnit P15 nằm trong `tests/identity/P15*Tests.cs` (fixture `P15Fixture`, đồng bộ `P15Gate`), dùng SQLite file thật, không EF InMemory.
+
+| Ca P15 | Minh chứng thật | Ánh xạ |
+|---|---|---|
+| P15-01 | Khóa target: thu hồi 2 phiên target, token chưa dùng bị thu hồi, token UsedAt giữ `RevokedAt` null, token đã thu hồi giữ nguyên, Version +1 đúng một lần, UpdatedAt = now của TimeProvider, phiên người gọi nguyên | T-I06-3, T-I07 |
+| P15-02 | Mở khóa không phục hồi phiên; tài khoản/token/phiên khác không bị đụng | T-S-3 |
+| P15-03 | Nâng và hạ role đều thu hồi mọi phiên target, giữ token xác minh | T-I07 |
+| P15-04 | Xóa mềm giữ email, `DeletedAt` set, `IsActive=false`, thu hồi phiên+token, `Posts.AuthorId` giữ; không mở khóa lại được | T-G05, T-I06 |
+| P15-05 | No-op không tăng Version/đổi UpdatedAt/thu hồi; Version cũ vẫn bị `StaleVersion` kiểm trước no-op | T-A-3 |
+| P15-06 | Tự khóa/tự hạ quyền/tự xóa → `SelfAction`, không side effect | T-A-2 |
+| P15-07 | Version lệch → `StaleVersion`, không đổi DB | T-A-3 |
+| P15-08 | Người gọi có phiên nhưng không phải Admin → `Forbidden`, giữ phiên | T-S-4 |
+| P15-09 | Phiên người gọi bị thu hồi trước transaction → `SessionInvalid` | T-S-3 |
+| P15-10 | Hủy trước commit → `OperationCanceledException`, rollback, không ghi dở | – |
+| P15-11 | T-A-1 hai chiều: hai Admin khóa nhau trên hai scope/connection cùng DB, có barrier tất định; một thao tác thành công, thao tác sau `SessionInvalid`, còn đúng 1 Admin hiệu lực, phiên người thắng nguyên | T-A-1 |
+| P15-12 | T-A-6: hai Admin sửa cùng target Version 1 → một thành công, một `StaleVersion`, Version cuối 2 | T-A-6 |
+| P15-13 | T-A-5: chỉ 1 Admin hiệu lực (bỏ qua Admin khóa/chưa xác nhận/xóa mềm) → `LastAdmin` ưu tiên hơn `SelfAction`, không đổi dữ liệu | T-A-5 |
+| P15-14 | T-A-4: trigger chặn DELETE phiên sau UPDATE Users đã gửi → rollback user (IsActive, Version, UpdatedAt), phiên, token | T-A-4 |
+| P15-15 | T-A-4 chuỗi: trigger chặn UPDATE token sau khi phiên đã thu hồi → rollback cả phiên | T-A-4 |
+| P15-16 | T-A-7: writer độc lập giữ `BEGIN IMMEDIATE`; đo Stopwatch ≈ 3 attempt × 2s + backoff, `DatabaseBusy`, không ghi dở; nhả lock thì thao tác mới thành công | T-A-7 |
+| P15-17 | T-A-8: `SELECT sqlite_version()` runtime thật (3.53.3); reader đọc dở → `DROP TABLE` trả `SQLITE_LOCKED` (6); đóng reader → thành công. Kèm chứng minh application không retry LOCKED (1 lượt thử) | T-A-8, D25 |
+| P15-18 | BUSY hai lần rồi thành công: đúng 3 lượt thử | T-A-7 |
+| P15-19 | BUSY mãi: đúng 3 lượt thử rồi `DatabaseBusy` | T-A-7 |
+| P15-20 | Work chạy trong transaction của helper (BEGIN IMMEDIATE đã giữ lock: writer khác nhận BUSY); rollback+dispose nhả lock ngay | – |
+
+### P1.5-R1 · bằng chứng bổ sung (`P15ReviewTests`)
+
+| Ca P15 | Minh chứng thật | Ánh xạ |
+|---|---|---|
+| P15-21 | Cancellation trước khi bắt đầu: `OperationCanceledException`, không ghi DB, không đổi phiên/token | R1-02 A |
+| P15-22 | Cancellation trong backoff: attempt 1 nhận BUSY (dấu hiệu log), hủy ngay → không có attempt 2, `OperationCanceledException` | R1-02 B |
+| P15-23 | Cancellation sau khi `UPDATE "Users"` đã gửi tới SQLite (gate xác nhận) trước commit → rollback toàn bộ: IsActive, RoleId, Version, UpdatedAt, phiên, token giữ nguyên | R1-02 C |
+| P15-24 | Revalidation sau retry: writer giữ lock, operation B nhận BUSY và trong backoff writer thu hồi phiên B rồi commit → attempt 2 (scope mới) đọc lại caller → `SessionInvalid`, target không đổi; 2 attempt | R1-03 |
+| P15-25 | Lỗi DB mã 1 không bị map thành DatabaseBusy | R1-04 |
+| P15-26 | LOCKED đi qua service → `DatabaseLocked`; fixture sạch sau đó vẫn chạy bình thường | R1-04 |
+| P15-27 | Role `Premium`/`admin`/rỗng/khoảng trắng/null → `InvalidRole`, không đổi RoleId/Version/phiên/token, không tạo role | R1-05 |
+| P15-28 | Role lạ đã có trong DB (`Moderator`) vẫn bị từ chối | R1-05 |
+| P15-29 | user_id không khớp chủ phiên hoặc phiên hết hạn → `SessionInvalid`, target nguyên | R1-05 |
+| P15-30 | `DefaultTimeout` = 2s trong lượt thử và được khôi phục (connection khác vẫn 30s) | R1-04 |
+| P15-31 | T-A-7 lặp 3 lượt: `sqlite_version` runtime, 3 attempt/lượt, elapsed mỗi lượt in ra (đo được ~6.5s/lượt) | R1-04 |
+
+Giới hạn R1: P15-24 chứng minh thứ tự BUSY → thay đổi/commit của writer → attempt 2 bằng log và write lock thật, không sleep. Không có ca nào chứng minh hành vi khi commit native SQLite bị lỗi giữa commit (được xử lý ở source: `WriteCommitException`, không retry).
+
+P1.5 FV: P15-23 được siết lại để chờ `UPDATE "Users"` **hoàn tất** (gate chặn lệnh kế tiếp `DELETE FROM "AuthSessions"`), tức là chứng minh trường hợp "UPDATE thực sự hoàn thành trong transaction, trước commit", không chỉ "đã gửi". Cleanup failure (`WriteCleanupException`) và nhánh `AsyncServiceScope.DisposeAsync` lỗi chỉ có bằng chứng source; chưa có test runtime vì khó tái hiện tất định.
+
+Giới hạn: P15-11/P15-12 dùng TCS để dựng interleaving đã kiểm soát, không chứng minh mọi thứ tự có thể. P15-16 đo thời gian thực nhưng khoảng chấp nhận rộng (5–12s) để không flaky trên máy chậm.
 
 ### Đếm ca (D27)
 

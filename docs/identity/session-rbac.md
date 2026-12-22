@@ -66,6 +66,19 @@ Mọi thu hồi trên cùng transaction với thay đổi user. React cache khô
 
 - Tại session-rbac.md: EF transaction mặc định **deferred** (`BeginTransaction` không tham số); D21 chủ đích dùng explicit non-deferred (`BEGIN IMMEDIATE`) cho thao tác quản trị. Hành vi thật của provider phải kiểm chứng ở P1.5, không giả định. P1.1 không viết code transaction quản trị.
 
+### P1.5 · hiện thực (ĐÃ CÓ Ở HEAD P1.5)
+
+- `Modules/Identity/WriteTransaction.cs`: sở hữu transaction cho từng lượt thử trên **scope và DbContext riêng** (`IServiceScopeFactory`), mở connection qua `Database.OpenConnectionAsync`, `SqliteConnection.BeginTransaction(deferred: false)` (`BEGIN IMMEDIATE`), gắn bằng `Database.UseTransactionAsync`, commit trong helper, rollback với `CancellationToken.None` khi lỗi/hủy, luôn dispose transaction/đóng connection và khôi phục `DefaultTimeout`.
+- `WriteTransactionOptions`: 3 lượt thử, backoff 50ms/150ms, `DefaultTimeout` 2 giây cho connection của lượt thử. Chỉ retry `SQLITE_BUSY` (mã chính 5, gồm 261 BUSY_RECOVERY và 517 BUSY_SNAPSHOT); `SQLITE_LOCKED` (6), cancellation, lỗi nghiệp vụ và commit không xác định **không** retry.
+- `AdminAccountService`: `SetActiveAsync`, `SetRoleAsync`, `SoftDeleteAsync` trả `AdminOperationResult` (miền). Mỗi attempt đọc lại phiên, người gọi, target, Version và số Admin hiệu lực từ DB. Thứ tự: session → quyền Admin → target tồn tại → Version → LastAdmin → SelfAction → ghi (Version+1, UpdatedAt) → thu hồi. No-op (trạng thái đã đúng) không tăng Version, không đổi UpdatedAt, không thu hồi.
+- `SessionService.RevokeAllAsync` được tái sử dụng trong cùng transaction; token xác minh (`UsedAt == null && RevokedAt == null`) đặt `RevokedAt` khi khóa/xóa mềm.
+- Lưu ý giới hạn bằng chứng: `BEGIN` do provider phát qua native API (không phải `DbCommand`), nên interceptor không thấy lệnh này; thời gian chờ khóa do `SqliteConnection.DefaultTimeout` quyết định và được đo bằng Stopwatch trong test, không suy từ công thức.
+- Chưa có controller/endpoint production (P4), chưa có `ResetPasswordAsync`, bootstrap, admin-login hay phát/xác minh token (P2/P3).
+- P1.5-R1 (rà lifecycle transaction): retry chỉ khi lượt trước đã rollback/cleanup an toàn. Rollback thất bại → `WriteRollbackException`, commit không xác định → `WriteCommitException`, cleanup (detach/dispose/close) thất bại → `WriteCleanupException`; cả ba **không retry**. Quyết định retry được đưa ra sau `finally`, nên BUSY chỉ retry khi cleanup đã thành công. Kết quả miền lỗi bị rollback thay vì commit. Cleanup lỗi được log, không bị nuốt im lặng và không che exception gốc; không log cookie, token, password, hash hay connection string.
+- `SetRoleAsync` chỉ nhận đúng `"User"`/`"Admin"` (phân biệt hoa thường); input khác (kể cả role lạ đã có trong DB, rỗng, khoảng trắng, null) → `InvalidRole`, không đổi DB/Version/UpdatedAt/phiên/token và không tạo role. Whitelist claim từ DB chuyển P1.6.
+- `LastAdmin` luôn được kiểm trước `SelfAction`.
+- Giới hạn bằng chứng: cancellation được kiểm trước thao tác, trong backoff và sau UPDATE thật trước commit; không giả định cancellation ngắt ngay lệnh native SQLite đang chờ lock. Khoảng 5–12s của T-A-7 chỉ là tolerance môi trường test, không chứng minh luôn đáp ứng ngân sách 7 giây.
+
 ## Quy tắc Admin cuối cùng (D21)
 Điều kiện đếm: chỉ Admin có `IsActive`, `EmailConfirmed`, `DeletedAt IS NULL`, role Admin.
 

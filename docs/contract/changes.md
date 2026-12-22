@@ -2,6 +2,16 @@
 
 Mọi thay đổi thêm field tùy chọn, đổi status code, đổi chữ ký đều ghi ở đây. TV1 là chủ file; chủ module liên quan phải đồng ý trước.
 
+## P1.5 (22/12/2026) · transaction quản trị tài khoản (D21)
+
+- Thêm `Modules/Identity/WriteTransaction.cs` (`WriteTransaction`, `WriteTransactionOptions`, `DatabaseBusyException`, `DatabaseLockedException`, `WriteCommitException`) và `Modules/Identity/AdminAccountService.cs` (+ `AdminOperationResult`, `AdminOperationError`).
+- Mỗi thao tác chạy `BEGIN IMMEDIATE` trên scope/DbContext/connection riêng từng lượt thử; chỉ retry `SQLITE_BUSY` (mã chính 5); không retry `SQLITE_LOCKED`, cancellation, lỗi nghiệp vụ hay commit không xác định.
+- Lỗi miền (mapping HTTP dự kiến cho P4): `session_invalid` 401, `forbidden` 403, `not_found` 404, `stale_version` 409, `last_admin` 409, `self_action` 409, `database_busy` 503, `database_locked` 503.
+- Không đổi Shared contract, `Program.cs`, `AuthController`, entity, mapping hay migration. Không có endpoint production ở lượt này.
+- Test mới P15-01..31 (P15ReviewTests bổ sung ở P1.5-R1).
+- Ownership: `AdminUserSummary` và `RoleSummary` (D22/D23) thuộc TV1 tại P4; TV3 sở hữu migration/snapshot và smoke chung.
+- P1.5-R1: `InvalidRole` là lỗi miền mới của `SetRoleAsync` (dự kiến HTTP 400 `invalid_role` ở P4), không đổi Shared contract.
+
 ## P1.4 (21/12/2026) · principal từ DB, tên công khai và role
 
 - `SessionCookieEvents`/`SessionValidator`: mỗi request có cookie được xác minh bằng **một truy vấn** (session_id, chủ phiên, `ExpiresAt > now`, `IsActive`, `DeletedAt IS NULL`, `EmailConfirmed`, `DisplayName`, `Roles.Code`) và **principal được dựng lại từ DB**. Không gia hạn ticket hay hạn phiên (`ShouldRenew = false`, `AllowRefresh = false`, hạn tuyệt đối 8 giờ giữ nguyên).

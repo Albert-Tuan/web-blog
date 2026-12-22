@@ -20,6 +20,10 @@ public static class IdentityModule
         // Nơi duy nhất cấp/thu hồi phiên và kiểm phiên cookie mỗi request.
         services.AddScoped<SessionService>();
         services.AddScoped<SessionValidator>();
+        // Write transaction quản trị (D21) và nghiệp vụ tài khoản; P4 mới nối endpoint.
+        services.AddSingleton(new WriteTransactionOptions());
+        services.AddScoped<WriteTransaction>();
+        services.AddScoped<AdminAccountService>();
         services.AddScoped<IIdentityStats, IdentityStats>();
         services.AddScoped<IAuthorizationHandler, AdminAuthorizationHandler>();
         services.AddAuthorization(options => options.AddPolicy(AdminOnlyPolicy, policy =>
