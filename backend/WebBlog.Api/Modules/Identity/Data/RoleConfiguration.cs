@@ -9,7 +9,12 @@ public sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
 {
     public void Configure(EntityTypeBuilder<Role> role)
     {
-        role.ToTable("Roles");
+        role.ToTable("Roles", table =>
+        {
+            table.HasCheckConstraint("CK_Roles_Code_Length", "length(\"Code\") BETWEEN 1 AND 20");
+            table.HasCheckConstraint("CK_Roles_Description_Length", "length(\"Description\") <= 200");
+            table.HasCheckConstraint("CK_Roles_IsSystem_Bool", "\"IsSystem\" IN (0, 1)");
+        });
         role.HasKey(r => r.Id);
         role.Property(r => r.Id).ValueGeneratedNever();
         role.Property(r => r.Code).HasMaxLength(20).IsRequired();

@@ -2,6 +2,12 @@
 
 Mọi thay đổi thêm field tùy chọn, đổi status code, đổi chữ ký đều ghi ở đây. TV1 là chủ file; chủ module liên quan phải đồng ý trước.
 
+## P1.6 (23/12/2026) · CHECK constraint, role whitelist, UTC
+
+- Thêm 21 CHECK constraint cho 5 bảng Identity (10 Users, 3 Roles, 1 AuthSessions, 2 ExternalLogins, 5 EmailVerifications) bằng EF Fluent API; danh sách đầy đủ ở [schema.md](../identity/schema.md).
+- `SessionValidator.ResolvedRole`: whitelist đúng `User`/`Admin`; role khác không còn được cấp claim (trước đây claim nguyên role code).
+- Không đổi Shared contract, endpoint, status code, DTO hay migration. AdminUserSummary/RoleSummary (D22/D23) vẫn thuộc TV1 ở P4.
+
 ## P1.5 (22/12/2026) · transaction quản trị tài khoản (D21)
 
 - Thêm `Modules/Identity/WriteTransaction.cs` (`WriteTransaction`, `WriteTransactionOptions`, `DatabaseBusyException`, `DatabaseLockedException`, `WriteCommitException`) và `Modules/Identity/AdminAccountService.cs` (+ `AdminOperationResult`, `AdminOperationError`).

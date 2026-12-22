@@ -130,8 +130,9 @@ public sealed class P13SessionServiceTests
             {
                 // Giao dịch thật: khóa A rồi thu hồi tất cả phiên A.
                 await using var transaction = await db.Database.BeginTransactionAsync();
+                // Timestamp phải thỏa CHECK UpdatedAt >= CreatedAt (CreatedAt do fixture tạo sau biến `now`).
                 await db.Users.Where(u => u.Id == aId).ExecuteUpdateAsync(set => set
-                    .SetProperty(u => u.IsActive, false).SetProperty(u => u.UpdatedAt, now));
+                    .SetProperty(u => u.IsActive, false).SetProperty(u => u.UpdatedAt, DateTime.UtcNow));
                 await new SessionService(db, TimeProvider.System).RevokeAllAsync(aId, CancellationToken.None);
                 await transaction.CommitAsync();
             }

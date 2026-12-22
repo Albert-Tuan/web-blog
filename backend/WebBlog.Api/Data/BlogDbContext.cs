@@ -20,6 +20,19 @@ public class BlogDbContext(DbContextOptions<BlogDbContext> options) : DbContext(
         PostMapping.Configure(modelBuilder.Entity<Post>());
 
         var user = modelBuilder.Entity<AppUser>();
+        user.ToTable("Users", table =>
+        {
+            table.HasCheckConstraint("CK_Users_Email_Length", "length(\"Email\") BETWEEN 1 AND 254");
+            table.HasCheckConstraint("CK_Users_NormalizedEmail_Length", "length(\"NormalizedEmail\") BETWEEN 1 AND 254");
+            table.HasCheckConstraint("CK_Users_DisplayName_Length", "length(\"DisplayName\") BETWEEN 2 AND 80");
+            table.HasCheckConstraint("CK_Users_BirthYear_Range", "\"BirthYear\" IS NULL OR \"BirthYear\" >= 1900");
+            table.HasCheckConstraint("CK_Users_Address_Length", "\"Address\" IS NULL OR length(\"Address\") <= 255");
+            table.HasCheckConstraint("CK_Users_PhoneNumber_Length", "\"PhoneNumber\" IS NULL OR length(\"PhoneNumber\") <= 20");
+            table.HasCheckConstraint("CK_Users_IsActive_Bool", "\"IsActive\" IN (0, 1)");
+            table.HasCheckConstraint("CK_Users_EmailConfirmed_Bool", "\"EmailConfirmed\" IN (0, 1)");
+            table.HasCheckConstraint("CK_Users_Version_Positive", "typeof(\"Version\") = 'integer' AND \"Version\" >= 1");
+            table.HasCheckConstraint("CK_Users_UpdatedAt_After_CreatedAt", "\"UpdatedAt\" >= \"CreatedAt\"");
+        });
         user.Property(u => u.Email).HasMaxLength(254).IsRequired();
         user.Property(u => u.NormalizedEmail).HasMaxLength(254).IsRequired();
         user.HasIndex(u => u.NormalizedEmail).IsUnique();
@@ -40,6 +53,8 @@ public class BlogDbContext(DbContextOptions<BlogDbContext> options) : DbContext(
             value => value, value => value == null ? null : DateTime.SpecifyKind(value.Value, DateTimeKind.Utc));
 
         var session = modelBuilder.Entity<AuthSession>();
+        session.ToTable("AuthSessions", table =>
+            table.HasCheckConstraint("CK_AuthSessions_Id_Length", "length(\"Id\") BETWEEN 1 AND 32"));
         session.Property(s => s.Id).HasMaxLength(32);
         session.HasOne<AppUser>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
         session.HasIndex(s => s.ExpiresAt);

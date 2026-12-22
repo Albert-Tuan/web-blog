@@ -9,7 +9,11 @@ public sealed class ExternalLoginConfiguration : IEntityTypeConfiguration<Extern
 {
     public void Configure(EntityTypeBuilder<ExternalLogin> login)
     {
-        login.ToTable("ExternalLogins");
+        login.ToTable("ExternalLogins", table =>
+        {
+            table.HasCheckConstraint("CK_ExternalLogins_Provider_Length", "length(\"Provider\") BETWEEN 1 AND 50");
+            table.HasCheckConstraint("CK_ExternalLogins_Subject_Length", "length(\"Subject\") BETWEEN 1 AND 255");
+        });
         login.HasKey(l => l.Id);
         login.Property(l => l.Provider).HasMaxLength(50).IsRequired();
         login.Property(l => l.Subject).HasMaxLength(255).IsRequired();

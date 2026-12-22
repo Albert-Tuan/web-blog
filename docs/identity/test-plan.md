@@ -255,6 +255,28 @@ P1.5 FV: P15-23 được siết lại để chờ `UPDATE "Users"` **hoàn tất
 
 Giới hạn: P15-11/P15-12 dùng TCS để dựng interleaving đã kiểm soát, không chứng minh mọi thứ tự có thể. P15-16 đo thời gian thực nhưng khoảng chấp nhận rộng (5–12s) để không flaky trên máy chậm.
 
+### Đối chiếu P1.6 · CHECK, schema inventory, UTC, role whitelist
+
+`tests/identity/P16SchemaTests.cs` trên SQLite thật (file tạm, `EnsureCreated` từ EF model), 50 lần chạy gồm Theory.
+
+| Ca P16 | Minh chứng thật |
+|---|---|
+| P16-01 | 5 bảng Identity, 35 cột, đếm được 21 CHECK trong DDL thực tế |
+| P16-02 | Roles: Code rỗng/quá 20, IsSystem ngoài 0/1, NULL; seed (1,User),(2,Admin); Code unique; Description biên |
+| P16-03 | Users: Email rỗng/255, NormalizedEmail rỗng, DisplayName <2/>80, BirthYear 1899, Address 256, PhoneNumber 21 đều bị từ chối đúng constraint; NULL optional và biên đúng hợp lệ |
+| P16-04 | IsActive/EmailConfirmed ngoài 0/1, Version 0/1.5, UpdatedAt < CreatedAt bị từ chối; UpdatedAt = CreatedAt hợp lệ |
+| P16-05 | AuthSessions: Id rỗng/33 bị từ chối; PK unique; FK; index UserId/ExpiresAt; cascade khi xóa User |
+| P16-06 | ExternalLogins: Provider rỗng, Subject rỗng; unique (Provider,Subject) và (UserId,Provider); FK cascade |
+| P16-07 | EmailVerifications: TokenHash rỗng, ExpiresAt = CreatedAt, UsedAt ngoài khoảng, UsedAt = ExpiresAt, RevokedAt < CreatedAt, UsedAt + RevokedAt cùng lúc; biên hợp lệ (UsedAt = CreatedAt, UsedAt = ExpiresAt − 1 tick, RevokedAt = CreatedAt, cả hai NULL) |
+| P16-08 | Trạng thái token đã dùng / đã thu hồi không đồng thời; token hết hạn vẫn bị CK-V03 |
+| P16-09 | `ResolvedRole`: User→User, Admin+confirmed→Admin, Admin+unconfirmed→null, User+unconfirmed→User, Moderator/Premium/admin/ADMIN/""/null→null; role Moderator trong fixture không nhận claim và không có quyền Admin qua principal |
+| P16-10 | Round-trip UTC: CreatedAt/UpdatedAt/ExpiresAt/UsedAt trả lại Kind=Utc và đúng giá trị (gồm tick lẻ); DeletedAt/RevokedAt NULL; lưu dạng text ISO sortable `yyyy-MM-dd HH:mm:ss[.fffffff]` (độ chính xác phần lẻ do provider quyết định, quan sát thực tế 7 chữ số) |
+| P16-11 | Default RoleId=1, IsActive=1, EmailConfirmed=0, Version=1, PasswordHash NULL; NormalizedEmail unique; FK Role RESTRICT; index NormalizedEmail/RoleId |
+| P16-12 | Backfill idempotent: lần 1 sửa 1 dòng, lần 2 = 0; SearchText đúng; Version/UpdatedAt không đổi |
+| P16-14 | `EnsureCreated` có 10 CHECK trên Users; file migration hiện có chưa có CHECK và còn `PasswordHash NOT NULL` (migration thật pending TV3) |
+
+P16-13 (regression P1.3/P1.4/P1.5) chạy lại toàn bộ P11–P15 trong TRX đầy đủ.
+
 ### Đếm ca (D27)
 
 Script đếm chỉ các hàng định nghĩa (ô đầu là ID `T-<nhóm>-<số>`), không đếm tham chiếu trong bảng ánh xạ hay văn xuôi. Kết quả: **59 ID duy nhất, 0 ID trùng**; mỗi nhóm: M 3, BF 7, S 15, N 4, Q 4, A 8, R 9, P 4, L 5. Đã thực thi: **0**; chưa thực thi: **59**.

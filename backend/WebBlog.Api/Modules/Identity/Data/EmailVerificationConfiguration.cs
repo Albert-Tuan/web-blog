@@ -9,7 +9,17 @@ public sealed class EmailVerificationConfiguration : IEntityTypeConfiguration<Em
 {
     public void Configure(EntityTypeBuilder<EmailVerification> verification)
     {
-        verification.ToTable("EmailVerifications");
+        verification.ToTable("EmailVerifications", table =>
+        {
+            table.HasCheckConstraint("CK_EmailVerifications_TokenHash_Length", "length(\"TokenHash\") BETWEEN 1 AND 64");
+            table.HasCheckConstraint("CK_EmailVerifications_ExpiresAt_After_CreatedAt", "\"ExpiresAt\" > \"CreatedAt\"");
+            table.HasCheckConstraint("CK_EmailVerifications_UsedAt_Range",
+                "\"UsedAt\" IS NULL OR (\"UsedAt\" >= \"CreatedAt\" AND \"UsedAt\" < \"ExpiresAt\")");
+            table.HasCheckConstraint("CK_EmailVerifications_RevokedAt_Range",
+                "\"RevokedAt\" IS NULL OR \"RevokedAt\" >= \"CreatedAt\"");
+            table.HasCheckConstraint("CK_EmailVerifications_UsedAt_RevokedAt_MutuallyExclusive",
+                "\"UsedAt\" IS NULL OR \"RevokedAt\" IS NULL");
+        });
         verification.HasKey(v => v.Id);
         verification.Property(v => v.TokenHash).HasMaxLength(64).IsRequired();
         verification.HasIndex(v => v.TokenHash).IsUnique();

@@ -103,6 +103,44 @@ SELECT count(*) FROM Posts WHERE AuthorId IS NOT NULL;
 SELECT count(*) FROM Users WHERE SearchText = '';             -- 0 sau backfill
 ```
 
+### Kiểm dữ liệu cũ trước khi áp 21 CHECK (P1.6)
+
+TV3 chạy các truy vấn **chỉ đọc** sau trên bản backup trước khi tạo migration có CHECK; mọi dòng trả về là dữ liệu phải sửa tay hoặc quyết định trước khi áp constraint:
+
+```sql
+-- Roles
+SELECT Id FROM Roles WHERE length(Code) NOT BETWEEN 1 AND 20;
+SELECT Id FROM Roles WHERE length(Description) > 200;
+SELECT Id FROM Roles WHERE IsSystem NOT IN (0,1);
+-- Users
+SELECT Id FROM Users WHERE length(Email) NOT BETWEEN 1 AND 254;
+SELECT Id FROM Users WHERE length(NormalizedEmail) NOT BETWEEN 1 AND 254;
+SELECT Id FROM Users WHERE length(DisplayName) NOT BETWEEN 2 AND 80;
+SELECT Id FROM Users WHERE BirthYear IS NOT NULL AND BirthYear < 1900;
+SELECT Id FROM Users WHERE Address IS NOT NULL AND length(Address) > 255;
+SELECT Id FROM Users WHERE PhoneNumber IS NOT NULL AND length(PhoneNumber) > 20;
+SELECT Id FROM Users WHERE IsActive NOT IN (0,1) OR EmailConfirmed NOT IN (0,1);
+SELECT Id FROM Users WHERE typeof(Version) <> 'integer' OR Version < 1;
+SELECT Id FROM Users WHERE UpdatedAt < CreatedAt;
+-- AuthSessions
+SELECT Id FROM AuthSessions WHERE length(Id) NOT BETWEEN 1 AND 32;
+-- ExternalLogins
+SELECT Id FROM ExternalLogins WHERE length(Provider) NOT BETWEEN 1 AND 50;
+SELECT Id FROM ExternalLogins WHERE length(Subject) NOT BETWEEN 1 AND 255;
+-- EmailVerifications
+SELECT Id FROM EmailVerifications WHERE length(TokenHash) NOT BETWEEN 1 AND 64;
+SELECT Id FROM EmailVerifications WHERE ExpiresAt <= CreatedAt;
+SELECT Id FROM EmailVerifications WHERE UsedAt IS NOT NULL AND (UsedAt < CreatedAt OR UsedAt >= ExpiresAt);
+SELECT Id FROM EmailVerifications WHERE RevokedAt IS NOT NULL AND RevokedAt < CreatedAt;
+SELECT Id FROM EmailVerifications WHERE UsedAt IS NOT NULL AND RevokedAt IS NOT NULL;
+```
+
+Lưu ý: `DisplayName` mặc định cho tài khoản cũ phải đúng `'Thành viên ' || Id` (≥ 2 ký tự) trước CK-U03; `UpdatedAt` phải `>= CreatedAt` trước CK-U10.
+
+### CHECK trong migration (TV3)
+
+EF Fluent API đã khai 21 CHECK trong model; migration do TV3 sinh phải chứa đúng chúng (SQLite rebuild bảng). Trạng thái hiện tại: **EF model verified, EnsureCreated verified, official migration pending TV3, migration upgrade chưa được nghiệm thu**. Test cần chạy lại khi migration thật có: toàn bộ P16 CHECK tests trên DB tạo bằng `Migrate` thay vì `EnsureCreated`, ca `CliTaskTests.Migrate_creates_the_schema_then_exits`, và `dotnet ef migrations has-pending-model-changes` phải hết pending.
+
 ## Ranh giới P1 register 201 / P2 register 202
 
 P1 vẫn 201 + phiên để smoke cũ không đổi. P2 bật 202 + mail + chặn `email_unconfirmed`; TV3 cập nhật cả hai smoke và cấu hình mail/Google khi đó. Chi tiết chuyển đổi ở trên và trong [api-contract.md](api-contract.md).

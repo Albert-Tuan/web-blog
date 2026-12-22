@@ -16,14 +16,18 @@ public sealed record SessionIdentity(int UserId, string PublicName, string? Role
 public sealed class SessionValidator(BlogDbContext db, TimeProvider time)
 {
     /// <summary>
-    /// Role claim từ DB. Admin chỉ khi đã xác nhận email (P1); Admin chưa xác nhận không nhận
-    /// claim Admin và cũng không bị tự gán role khác. Role khác (User) giữ nguyên.
-    /// P2 mới chặn đăng nhập chung cho tài khoản chưa xác nhận.
+    /// Role claim từ DB, whitelist đúng User/Admin (phân biệt hoa thường). Admin chỉ khi đã xác
+    /// nhận email (P1); Admin chưa xác nhận không nhận claim và không bị tự đổi thành User.
+    /// Role khác, null hoặc rỗng không được cấp claim. P2 mới chặn đăng nhập chung cho tài khoản
+    /// chưa xác nhận.
     /// </summary>
     public static string? ResolvedRole(string? roleCode, bool emailConfirmed) =>
-        string.IsNullOrEmpty(roleCode) ? null
-            : roleCode == "Admin" ? (emailConfirmed ? "Admin" : null)
-            : roleCode;
+        roleCode switch
+        {
+            "Admin" => emailConfirmed ? "Admin" : null,
+            "User" => "User",
+            _ => null
+        };
 
     /// <summary>Tên hiển thị công khai, không bao giờ lộ email; dùng chung với CurrentActor.</summary>
     public static string PublicName(int userId, string? displayName) =>
