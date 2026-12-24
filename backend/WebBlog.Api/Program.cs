@@ -17,7 +17,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddScoped<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
 builder.Services.AddSingleton<DummyPasswordHash>();
 builder.Services.AddScoped<SessionCookieEvents>();
-var cookieSecurity = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+var cookieSecurity = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing") ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
 builder.Services.AddAntiforgery(options =>
 {
     options.HeaderName = "X-CSRF-TOKEN";
@@ -89,11 +89,6 @@ static async Task<int> RunTaskAsync(WebApplication app, string? task)
             case "migrate":
                 await services.GetRequiredService<BlogDbContext>().Database.MigrateAsync();
                 break;
-            case "ensure-created":
-                if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
-                    throw new InvalidOperationException("ensure-created chỉ dùng cho test.");
-                await services.GetRequiredService<BlogDbContext>().Database.EnsureCreatedAsync();
-                break;
             case "backfill":
                 await IdentityModule.BackfillAsync(services, CancellationToken.None);
                 await BlogModule.BackfillAsync(services, CancellationToken.None);
@@ -102,8 +97,12 @@ static async Task<int> RunTaskAsync(WebApplication app, string? task)
             case "bootstrap-admin":
                 await IdentityModule.BootstrapAdminAsync(services, CancellationToken.None);
                 break;
+            // Chỉ fixture test độc lập (Testing) mới được phép EnsureCreated; không dành cho production.
+            case "ensure-created" when app.Environment.IsEnvironment("Testing"):
+                await services.GetRequiredService<BlogDbContext>().Database.EnsureCreatedAsync();
+                break;
             default:
-                await Console.Error.WriteLineAsync($"Unknown task '{task}'. Supported: migrate, backfill, bootstrap-admin, ensure-created.");
+                await Console.Error.WriteLineAsync($"Unknown task '{task}'. Supported: migrate, backfill, bootstrap-admin.");
                 return 2;
         }
         return 0;
