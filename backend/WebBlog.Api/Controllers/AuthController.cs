@@ -55,7 +55,7 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
         try
         {
             await db.SaveChangesAsync(ct);
-            // UserId có thật sau khi insert; tạo token trong cùng transaction/quy trình commit.
+            // UserId có thật sau khi insert; token được ghi cùng transaction nếu transmitter hỗ trợ.
             rawToken = EmailVerificationService.CreateToken(db, user.Id, now);
             await db.SaveChangesAsync(ct);
         }
@@ -64,14 +64,15 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
             return Problem(statusCode: 409, title: "Email đã được đăng ký.");
         }
 
-        // P2: commit user + token trước; lỗi gửi mail trả 503 mail_unavailable có hành động gửi lại,
-        // không tạo user thứ hai khi bấm lại, không phát phiên.
+        // P2: commit user + token TRƯỚC, gửi mail SAU (không giữ SQLite write transaction khi gọi SMTP).
+        // Lỗi mail trả 503 có đường phục hồi rõ ràng qua resend (không tạo user thứ hai, không phát phiên).
         try
         {
             await verifications.SendAsync(user.Email, rawToken, ct);
         }
-        catch (MailUnavailableException)
+        catch (Exception error) when (EmailVerificationService.IsMailFailure(error, ct))
         {
+            // Không log token, verificationUrl hay mật khẩu; chỉ báo trạng thái dịch vụ.
             return CodeProblem(503, "mail_unavailable", "Không gửi được email xác minh. Vui lòng dùng Gửi lại thư.");
         }
         return StatusCode(202, new { verificationRequired = true, resendAfterSeconds = 60 });
@@ -88,8 +89,9 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
     [HttpPost("auth/resend-verification"), EnableRateLimiting("auth")]
     public async Task<IActionResult> ResendVerification(ResendVerificationRequest request, CancellationToken ct)
     {
-        var result = await verifications.ResendAsync(request.Email, null, null, ct);
-        // Không lộ sự tồn tại của tài khoản; cooldown vẫn trả 429.
+        var result = await verifications.ResendAsync(request.Email, ct);
+        // Mọi trạng thái tài khoản (không tồn tại/chưa xác nhận/đã xác nhận/khóa/xóa mềm) đều cùng 202,
+        // cùng body. Riêng cooldown 60s của email chưa xác nhận trả 429 (không phụ thuộc tồn tại).
         if (result == EmailVerificationService.IssueResult.Cooldown)
             return CodeProblem(429, "resend_cooldown", "Vui lòng đợi 60 giây trước khi gửi lại.");
         if (result == EmailVerificationService.IssueResult.MailUnavailable)

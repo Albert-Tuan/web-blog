@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Configuration;
 using WebBlog.Api.Shared;
 
@@ -18,11 +19,11 @@ public static class IdentityModule
         services.AddHttpContextAccessor();
         services.AddSingleton(TimeProvider.System);
         services.Configure<IdentityMailOptions>(builder.Configuration.GetSection("IdentityMail"));
-        // Chưa cấu hình SMTP: production báo mail_unavailable; test thay bằng fake.
-        if (!string.IsNullOrWhiteSpace(builder.Configuration["TestingMail:OutboxDir"]))
+        // Shared contract: TV3 đăng ký SMTP implementation trong ServicesModule; Identity chỉ lấp fallback
+        // TryAddSingleton để không ghi đè implementation đã có bất kể thứ tự Add module.
+        if (OutboxMailSender.ShouldRegister(builder))
             services.AddSingleton<IMailSender, OutboxMailSender>();
-        else
-            services.AddSingleton<IMailSender, UnconfiguredMailSender>();
+        services.TryAddSingleton<IMailSender, UnconfiguredMailSender>();
         services.AddScoped<ICurrentActor, CurrentActor>();
         // Nơi duy nhất cấp/thu hồi phiên và kiểm phiên cookie mỗi request.
         services.AddScoped<SessionService>();

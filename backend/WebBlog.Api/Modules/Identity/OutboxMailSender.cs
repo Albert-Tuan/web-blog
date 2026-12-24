@@ -1,24 +1,43 @@
-using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using WebBlog.Api.Shared;
 
 namespace WebBlog.Api.Modules.Identity;
 
 /// <summary>
-/// Mail sender dùng riêng khi biến TestingMail__OutboxDir được đặt (UI test P2/P3).
-/// Ghi link xác minh vào file JSON trong thư mục tạm để Playwright đọc token,
-/// không in token ra stdout/log, không tồn tại ở cấu hình production.
+/// Mail outbox chỉ dành cho test: ghi nội dung thư (kèm link xác minh) vào thư mục tạm riêng
+/// để runner lấy token. Không bao giờ được đăng ký tự động trong production.
 /// </summary>
-public sealed class OutboxMailSender(IConfiguration configuration) : IMailSender
+public sealed class OutboxMailSender(IConfiguration configuration, IWebHostEnvironment environment) : IMailSender
 {
-    public async Task SendVerificationAsync(string email, string verificationUrl, CancellationToken ct)
+    private const string ConfigKey = "TestingMail:OutboxDir";
+
+    /// <summary>
+    /// Chỉ bật khi chạy trong môi trường Testing VÀ cấu hình thư mục outbox tạm.
+    /// Production dù có biến TestingMail__OutboxDir vẫn dùng UnconfiguredMailSender (không ghi token ra file).
+    /// </summary>
+    public static bool ShouldRegister(WebApplicationBuilder builder)
     {
-        var dir = configuration["TestingMail:OutboxDir"];
-        if (string.IsNullOrWhiteSpace(dir)) throw new MailUnavailableException();
-        Directory.CreateDirectory(dir);
-        var fileName = $"verify-{Guid.NewGuid():N}.json";
-        await File.WriteAllTextAsync(Path.Combine(dir, fileName),
-            JsonSerializer.Serialize(new { email, url = verificationUrl }), ct);
+        if (!builder.Environment.IsEnvironment("Testing")) return false;
+        return !string.IsNullOrWhiteSpace(builder.Configuration[ConfigKey]);
     }
 
-    public Task SendPasswordChangedAsync(string email, CancellationToken ct) => Task.CompletedTask;
+    public Task SendVerificationAsync(string email, string verificationUrl, CancellationToken ct)
+    {
+        var directory = configuration[ConfigKey];
+        if (string.IsNullOrWhiteSpace(directory) || !environment.IsEnvironment("Testing"))
+            throw new MailUnavailableException();
+        Directory.CreateDirectory(directory);
+        var file = Path.Combine(directory, $"verification-{Guid.NewGuid():N}.txt");
+        return File.WriteAllTextAsync(file, System.Text.Json.JsonSerializer.Serialize(new { email, url = verificationUrl }), ct);
+    }
+
+    public Task SendPasswordChangedAsync(string email, CancellationToken ct)
+    {
+        var directory = configuration[ConfigKey];
+        if (string.IsNullOrWhiteSpace(directory) || !environment.IsEnvironment("Testing"))
+            throw new MailUnavailableException();
+        Directory.CreateDirectory(directory);
+        var file = Path.Combine(directory, $"password-changed-{Guid.NewGuid():N}.txt");
+        return File.WriteAllTextAsync(file, email, ct);
+    }
 }

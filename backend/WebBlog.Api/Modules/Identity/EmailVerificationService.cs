@@ -10,6 +10,7 @@ namespace WebBlog.Api.Modules.Identity;
 /// Vòng đời xác minh email (P2): tạo token ngẫu nhiên an toàn, chỉ lưu hash SHA-256 trong DB,
 /// tiêu thụ đúng một lần trong cùng giao dịch với việc xác nhận user, resend có cooldown 60s
 /// và thu hồi token cũ chưa dùng. Thời gian lấy từ TimeProvider để test expiry/cooldown tất định.
+/// Mọi lời gọi IMailSender diễn ra SAU khi write transaction đã commit/rollback.
 /// </summary>
 public sealed class EmailVerificationService(
     WriteTransaction writes, TimeProvider time, IMailSender mail, Microsoft.Extensions.Options.IOptions<IdentityMailOptions> options)
@@ -20,7 +21,7 @@ public sealed class EmailVerificationService(
     public enum IssueResult { Issued, Cooldown, MailUnavailable }
 
     /// <summary>
-    /// Tạo token cho user chưa xác nhận (gọi trong cùng transaction với tạo user/Admin).
+    /// Tạo token cho user chưa xác nhận (gọi sau khi user đã có Id thật).
     /// Trả token thô để gửi mail SAU KHI commit; không lưu token thô vào DB hay log.
     /// </summary>
     public static string CreateToken(BlogDbContext db, int userId, DateTime now)
@@ -40,6 +41,18 @@ public sealed class EmailVerificationService(
 
     public static string Hash(string token) =>
         Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
+
+    /// <summary>
+    /// Lỗi có thể phục hồi từ IMailSender: mail chưa cấu hình/thất bại/hủy. Không nuốt lỗi lập trình.
+    /// Cancellation của client được propagate nguyên (không biến thành 503 giả).
+    /// </summary>
+    public static bool IsMailFailure(Exception error, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || error is OperationCanceledException && ct.IsCancellationRequested) return false;
+        return error is MailUnavailableException or HttpRequestException or TimeoutException or IOException
+            or InvalidOperationException || error.InnerException is MailUnavailableException or HttpRequestException
+            or TimeoutException or IOException or InvalidOperationException;
+    }
 
     /// <summary>Gửi mail chứa link xác minh sau khi user/token đã commit; lỗi mail không rollback user.</summary>
     public async Task SendAsync(string email, string rawToken, CancellationToken ct)
@@ -84,10 +97,11 @@ public sealed class EmailVerificationService(
     }
 
     /// <summary>
-    /// Gửi lại token cho email chưa xác nhận. Trả cùng 202 cho email không tồn tại/đã xác nhận;
-    /// cooldown 60s tính từ token gần nhất còn hiệu lực; chỉ thu hồi token chưa dùng.
+    /// Gửi lại token cho email chưa xác nhận. Mọi trạng thái tài khoản đều cùng 202, cùng body;
+    /// riêng cooldown 60s chỉ xảy ra với email chưa xác nhận có token gần nhất → 429.
+    /// Không giữ write transaction trong lúc gọi SMTP; lỗi mail trả MailUnavailable để resend lại sau.
     /// </summary>
-    public async Task<IssueResult> ResendAsync(string email, int? requesterUserId, string? requesterSessionId, CancellationToken ct)
+    public async Task<IssueResult> ResendAsync(string email, CancellationToken ct)
     {
         var normalized = email.Trim().ToUpperInvariant();
         var outcome = await writes.RunAsync(async (db, token) =>
@@ -95,15 +109,16 @@ public sealed class EmailVerificationService(
             var now = time.GetUtcNow().UtcDateTime;
             var user = await db.Users.AsNoTracking()
                 .SingleOrDefaultAsync(u => u.NormalizedEmail == normalized && u.DeletedAt == null, token);
-            if (user is null || user.EmailConfirmed || !user.IsActive) return (IssueResult.Issued, (string?)null, (string?)null);
+            if (user is null || user.EmailConfirmed || !user.IsActive)
+                return (IssueResult.Issued, (string?)null, (string?)null);
 
-            // Chống lạm dụng theo email/IP do rate limit "auth" ở controller; riêng cooldown theo token gần nhất.
             var latest = await db.EmailVerifications.AsNoTracking()
                 .Where(v => v.UserId == user.Id && v.RevokedAt == null)
                 .OrderByDescending(v => v.CreatedAt)
                 .Select(v => v.CreatedAt)
                 .FirstOrDefaultAsync(token);
-            if (latest != default && now < latest.Add(ResendCooldown)) return (IssueResult.Cooldown, (string?)null, (string?)null);
+            if (latest != default && now < latest.Add(ResendCooldown))
+                return (IssueResult.Cooldown, (string?)null, (string?)null);
 
             await db.EmailVerifications
                 .Where(v => v.UserId == user.Id && v.UsedAt == null && v.RevokedAt == null)
@@ -121,7 +136,7 @@ public sealed class EmailVerificationService(
             await SendAsync(outcome.Item2, outcome.Item3, ct);
             return IssueResult.Issued;
         }
-        catch (MailUnavailableException)
+        catch (Exception error) when (IsMailFailure(error, ct))
         {
             return IssueResult.MailUnavailable;
         }

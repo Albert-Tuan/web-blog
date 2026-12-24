@@ -7,7 +7,7 @@ using WebBlog.Api.Shared;
 /// <summary>
 /// Bootstrap Admin đầu tiên qua CLI (Spec I1): email do cấu hình, mật khẩu nhập kín (không log),
 /// chạy lại không ghi đè mật khẩu hay nâng quyền email trùng, gửi xác nhận đến đúng email.
-/// Không có API bootstrap công khai.
+/// Không có API bootstrap công khai; lỗi mail sau commit có đường phục hồi qua resend.
 /// </summary>
 public static class BootstrapAdmin
 {
@@ -31,45 +31,59 @@ public static class BootstrapAdmin
 
         var normalized = email.ToUpperInvariant();
         var now = time.GetUtcNow().UtcDateTime;
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        try
+        string? rawToken = null;
+        string? adminEmail = null;
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            var existing = await db.Users.SingleOrDefaultAsync(u => u.NormalizedEmail == normalized, ct);
-            if (existing is not null)
+            try
             {
-                // Chạy lại an toàn: không ghi đè mật khẩu, không nâng quyền email trùng.
+                var existing = await db.Users.SingleOrDefaultAsync(u => u.NormalizedEmail == normalized, ct);
+                if (existing is not null)
+                {
+                    // Chạy lại an toàn: không ghi đè mật khẩu, không nâng quyền, không mở khóa,
+                    // không tự đánh dấu EmailConfirmed và không gửi lại thư xác nhận.
+                    await transaction.RollbackAsync(CancellationToken.None);
+                    return;
+                }
+                var adminRoleId = await db.Roles.Where(r => r.Code == "Admin").Select(r => r.Id).SingleAsync(ct);
+                var user = new WebBlog.Api.Models.AppUser
+                {
+                    Email = email, NormalizedEmail = normalized,
+                    DisplayName = AccountNormalization.NormalizeDisplayName(displayName),
+                    SearchText = "", RoleId = adminRoleId, IsActive = true, EmailConfirmed = false,
+                    DeletedAt = null, Version = 1, CreatedAt = now, UpdatedAt = now
+                };
+                user.PasswordHash = services.GetRequiredService<Microsoft.AspNetCore.Identity.IPasswordHasher<WebBlog.Api.Models.AppUser>>()
+                    .HashPassword(user, password);
+                user.SearchText = AccountNormalization.BuildSearchText(user.DisplayName, email);
+                db.Users.Add(user);
+                await db.SaveChangesAsync(ct);
+                rawToken = EmailVerificationService.CreateToken(db, user.Id, now);
+                await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+                adminEmail = user.Email;
+            }
+            catch (DbUpdateException error) when (error.InnerException is SqliteException { SqliteErrorCode: 19, SqliteExtendedErrorCode: 2067 })
+            {
                 await transaction.RollbackAsync(CancellationToken.None);
                 return;
             }
-            var adminRoleId = await db.Roles.Where(r => r.Code == "Admin").Select(r => r.Id).SingleAsync(ct);
-            var user = new WebBlog.Api.Models.AppUser
+            catch
             {
-                Email = email, NormalizedEmail = normalized,
-                DisplayName = AccountNormalization.NormalizeDisplayName(displayName),
-                SearchText = "", RoleId = adminRoleId, IsActive = true, EmailConfirmed = false,
-                DeletedAt = null, Version = 1, CreatedAt = now, UpdatedAt = now
-            };
-            user.PasswordHash = services.GetRequiredService<Microsoft.AspNetCore.Identity.IPasswordHasher<WebBlog.Api.Models.AppUser>>()
-                .HashPassword(user, password);
-            user.SearchText = AccountNormalization.BuildSearchText(user.DisplayName, email);
-            db.Users.Add(user);
-            await db.SaveChangesAsync(ct);
-            var rawToken = EmailVerificationService.CreateToken(db, user.Id, now);
-            await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+                await transaction.RollbackAsync(CancellationToken.None);
+                throw;
+            }
+        }
 
-            // Lỗi mail sau commit: token đã có trong DB, có thể dùng Gửi lại thư; không tạo user thứ hai.
-            try { await verifications.SendAsync(user.Email, rawToken, ct); }
-            catch (MailUnavailableException) { throw new InvalidOperationException("Không gửi được email xác minh Admin; hãy dùng resend khi mail sẵn sàng."); }
-        }
-        catch (DbUpdateException error) when (error.InnerException is SqliteException { SqliteErrorCode: 19, SqliteExtendedErrorCode: 2067 })
+        // Gửi mail SAU khi transaction đã đóng: không giữ SQLite write lock trong lúc gọi SMTP.
+        // Lỗi mail không rollback Admin/token; resend là đường phục hồi (không tạo admin thứ hai).
+        try
         {
-            await transaction.RollbackAsync(CancellationToken.None);
+            await verifications.SendAsync(adminEmail!, rawToken!, ct);
         }
-        catch
+        catch (Exception error) when (EmailVerificationService.IsMailFailure(error, ct))
         {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
+            throw new InvalidOperationException("Không gửi được email xác minh Admin; hãy dùng resend khi mail sẵn sàng.");
         }
     }
 }
