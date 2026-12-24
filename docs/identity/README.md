@@ -1,5 +1,11 @@
 # Identity & Access (TV1) · Bộ thiết kế
 
+## Vị trí triển khai (D28)
+
+P1.0/P1.1 triển khai sớm trên worktree `work/tv1-p1` (D28), không chờ F0 toàn nhóm. Worktree này **chỉ để phát triển sớm và review**; `feature/identity` và nghiệm thu tích hợp vẫn chờ SHA F0 trên `develop` như dòng dưới. Ba mốc tách riêng: mốc gốc (`f19da53`), mốc hợp đồng (`912b2c5`), mốc nghiệm thu F0 (chưa xác nhận). Không merge P1 vào nhánh Foundation.
+
+Entity mới nằm trong `Modules/Identity/Models` và `Modules/Identity/Data`; `AppUser`, `AuthSession` giữ ở `Models/` cũ.
+
 Tài liệu này là điểm vào cho phần Identity của DevDiary. Nó mô tả **hiện trạng đã merge**, **đích theo Spec TV1 v1.1** và **phụ thuộc giữa TV1/TV2/TV3**. Mọi tuyên bố đều ghi rõ mức chứng cứ:
 
 - **ĐÃ CÓ Ở HEAD** (`186a9f9`): có trong source đã merge.
@@ -69,7 +75,7 @@ Chỉ liệt kê, không thực hiện trong lượt này.
 
 | Lượt | File |
 |---|---|
-| P1 | `Models/AppUser.cs`, `Models/AuthSession.cs` (chỉ đọc index), `Models/Role.cs`, `Models/ExternalLogin.cs`, `Models/EmailVerification.cs` (mới), `Data/BlogDbContext.cs`, `Modules/Identity/*` (CurrentActor, IdentityStats, config EF), `Auth/SessionCookieEvents.cs`, `tests/identity/*` |
+| P1 | `Models/AppUser.cs`, `Models/AuthSession.cs` (chỉ đọc index), `Modules/Identity/Models/{Role,ExternalLogin,EmailVerification}.cs` (mới), `Modules/Identity/Data/*Configuration.cs` (mới), `Data/BlogDbContext.cs`, `Modules/Identity/*` (CurrentActor, IdentityStats), `tests/identity/*` |
 | P2 | `Controllers/AuthController.cs`, `Contracts/*`, `Modules/Identity/IdentityModule.cs` (bootstrap), `src/auth/AuthProvider.jsx`, `src/pages/AuthPage.jsx`, `src/api/auth.js`, `tests/identity/*` |
 | P3 | `Controllers/AuthController.cs`, `Controllers/MeController.cs` (mới), `src/pages/Account.jsx`, `src/pages/AuthPage.jsx`, `tests/identity/*` |
 | P4 | `Controllers/AdminUsersController.cs`, `AdminRolesController.cs` (mới), `src/features/identity/admin/**`, `tests/identity/*` |

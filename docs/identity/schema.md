@@ -1,6 +1,8 @@
 # Schema Identity
 
-Mức chứng cứ: các bảng hiện có đối chiếu `Models/*.cs`, `Data/BlogDbContext.cs` và `Migrations/BlogDbContextModelSnapshot.cs` tại `186a9f9`. Bảng mới là **ĐỀ XUẤT** theo I2, chưa có trong snapshot.
+Mức chứng cứ: các bảng hiện có đối chiếu `Models/*.cs`, `Data/BlogDbContext.cs` và `Migrations/BlogDbContextModelSnapshot.cs` tại `186a9f9`. Bảng mới đã có trong EF model và đã kiểm chứng bằng EnsureCreated; **migration chính thức chưa có** (pending TV3), luồng nghiệp vụ P2/P5 chưa triển khai.
+
+> P1.1 (D28): entity mới nằm trong `Modules/Identity/Models` và `Modules/Identity/Data` (không ở `Models/` chung) để `check_scope.py` nhận đúng TV1. `AppUser` và `AuthSession` giữ nguyên vị trí cũ.
 
 ## ERD
 
@@ -10,7 +12,7 @@ erDiagram
     Users ||--o{ AuthSessions : "UserId (Cascade)"
     Users ||--o{ ExternalLogins : "UserId (Cascade)"
     Users ||--o{ EmailVerifications : "UserId (Cascade)"
-    Users ||--o{ Posts : "AuthorId (SetNull)"
+    Users o|--o{ Posts : "AuthorId (SetNull, nullable)"
     Roles {
         int Id PK
         string Code UK
@@ -56,7 +58,16 @@ Cardinality: một User có 0..n phiên, 0..n external login, 0..n token xác mi
 
 ## Bảng cột
 
-Ghi chú chung: EF Core 10 + SQLite lưu `int`→`INTEGER`, `string`→`TEXT`, `bool`→`INTEGER` 0/1, `DateTime`→`TEXT` ISO 8601. Mọi `DateTime` là UTC; cột chuyển đổi bằng `HasConversion` để trả lại `DateTimeKind.Utc`. Kiểu C# dùng `DateTime` cho cột cũ (giữ) và `DateTime?` cho cột mới.
+Ghi chú chung: EF Core 10 + SQLite lưu `int`→`INTEGER`, `string`→`TEXT`, `bool`→`INTEGER` 0/1, `DateTime`→`TEXT` ISO 8601. Mọi `DateTime` là UTC; cột chuyển đổi bằng `HasConversion` để trả lại `DateTimeKind.Utc`. Kiểu C# dùng `DateTime` cho cột cũ (giữ) và `DateTime?` cho cột mới. Cột thời gian **nullable** ở P1 chỉ có `Users.DeletedAt`, `EmailVerifications.UsedAt`, `EmailVerifications.RevokedAt`; `CreatedAt`, `UpdatedAt`, `ExpiresAt` là bắt buộc.
+
+## Mặc định truy vấn danh sách (Spec 1.1)
+
+- users/admins: `sortBy=createdAt` mặc định, `sortOrder=desc`, khóa phụ `Id` cùng chiều.
+- roles: `sortBy=code` mặc định, `sortOrder=asc`.
+
+## SearchText
+
+`SearchText = SearchKey.From(DisplayName + " " + Email)` (tên và email). D18 yêu cầu tìm theo số điện thoại nhưng P1.1 **chưa** đưa số điện thoại vào `SearchText`; tra cứu số điện thoại dùng riêng `PhoneNumber` đã chuẩn hóa khi làm P4. Không thêm cột hay endpoint tìm kiếm ở P1; P1.2 lo backfill hàng loạt.
 
 ### Users (AppUser)
 
@@ -98,7 +109,7 @@ Ghi chú chung: EF Core 10 + SQLite lưu `int`→`INTEGER`, `string`→`TEXT`, `
 
 Không thêm cột; phiên hết hạn hoặc bị thu hồi thì xóa dòng (hiện `StartSession`/`Logout` dùng `ExecuteDelete`).
 
-### ExternalLogins (ĐỀ XUẤT)
+### ExternalLogins (ĐÃ CÓ TRONG EF MODEL)
 
 | Cột | Kiểu | Null | Ràng buộc |
 |---|---|---|---|
@@ -110,7 +121,7 @@ Không thêm cột; phiên hết hạn hoặc bị thu hồi thì xóa dòng (hi
 
 Unique: `(Provider, Subject)` và `(UserId, Provider)`. Không lưu access token.
 
-### EmailVerifications (ĐỀ XUẤT)
+### EmailVerifications (ĐÃ CÓ TRONG EF MODEL)
 
 | Cột | Kiểu | Null | Ràng buộc |
 |---|---|---|---|
@@ -139,12 +150,51 @@ Index `UserId` và `ExpiresAt`.
 | Role hợp lệ | service | FK Restrict |
 | Version | so trong handler | concurrency token EF (WHERE Version = @p) |
 | Admin cuối cùng | transaction + đếm lại | không có constraint; SQLite serialize ghi |
+| Độ dài chuỗi, boolean, Version ≥ 1, UpdatedAt ≥ CreatedAt | validation DTO + service | **CHECK** (21 constraint Identity, xem mục CHECK constraints) |
 
-SQLite không có CHECK phức tạp được EF sinh tự động; mọi quy tắc nghiệp vụ nằm ở API, DB chỉ giữ khóa, unique và FK.
+## CHECK constraints (P1.6)
+
+Mức bằng chứng: `docs/identity/schema.md` ghi **EF model verified** và **EnsureCreated verified** (SQLite thật, file tạm); **official migration pending TV3**. DDL tham chiếu là Spec v1.2 `Schema-v1.2.sql` (SHA-256 `e69ad617…f94abe`), không dùng làm EF mapping.
+
+21 CHECK được khai báo bằng EF Fluent API (`ToTable(name, table => table.HasCheckConstraint(...))`) và có tên ổn định:
+
+| ID | Bảng | Tên constraint | Điều kiện |
+|---|---|---|---|
+| CK-R01 | Roles | `CK_Roles_Code_Length` | `length("Code") BETWEEN 1 AND 20` |
+| CK-R02 | Roles | `CK_Roles_Description_Length` | `length("Description") <= 200` |
+| CK-R03 | Roles | `CK_Roles_IsSystem_Bool` | `"IsSystem" IN (0, 1)` |
+| CK-U01 | Users | `CK_Users_Email_Length` | `length("Email") BETWEEN 1 AND 254` |
+| CK-U02 | Users | `CK_Users_NormalizedEmail_Length` | `length("NormalizedEmail") BETWEEN 1 AND 254` |
+| CK-U03 | Users | `CK_Users_DisplayName_Length` | `length("DisplayName") BETWEEN 2 AND 80` |
+| CK-U04 | Users | `CK_Users_BirthYear_Range` | `"BirthYear" IS NULL OR "BirthYear" >= 1900` |
+| CK-U05 | Users | `CK_Users_Address_Length` | `"Address" IS NULL OR length("Address") <= 255` |
+| CK-U06 | Users | `CK_Users_PhoneNumber_Length` | `"PhoneNumber" IS NULL OR length("PhoneNumber") <= 20` |
+| CK-U07 | Users | `CK_Users_IsActive_Bool` | `"IsActive" IN (0, 1)` |
+| CK-U08 | Users | `CK_Users_EmailConfirmed_Bool` | `"EmailConfirmed" IN (0, 1)` |
+| CK-U09 | Users | `CK_Users_Version_Positive` | `typeof("Version") = 'integer' AND "Version" >= 1` |
+| CK-U10 | Users | `CK_Users_UpdatedAt_After_CreatedAt` | `"UpdatedAt" >= "CreatedAt"` |
+| CK-S01 | AuthSessions | `CK_AuthSessions_Id_Length` | `length("Id") BETWEEN 1 AND 32` |
+| CK-E01 | ExternalLogins | `CK_ExternalLogins_Provider_Length` | `length("Provider") BETWEEN 1 AND 50` |
+| CK-E02 | ExternalLogins | `CK_ExternalLogins_Subject_Length` | `length("Subject") BETWEEN 1 AND 255` |
+| CK-V01 | EmailVerifications | `CK_EmailVerifications_TokenHash_Length` | `length("TokenHash") BETWEEN 1 AND 64` |
+| CK-V02 | EmailVerifications | `CK_EmailVerifications_ExpiresAt_After_CreatedAt` | `"ExpiresAt" > "CreatedAt"` |
+| CK-V03 | EmailVerifications | `CK_EmailVerifications_UsedAt_Range` | `"UsedAt" IS NULL OR ("UsedAt" >= "CreatedAt" AND "UsedAt" < "ExpiresAt")` |
+| CK-V04 | EmailVerifications | `CK_EmailVerifications_RevokedAt_Range` | `"RevokedAt" IS NULL OR "RevokedAt" >= "CreatedAt"` |
+| CK-V05 | EmailVerifications | `CK_EmailVerifications_UsedAt_RevokedAt_MutuallyExclusive` | `"UsedAt" IS NULL OR "RevokedAt" IS NULL` |
+
+Ghi chú:
+- CK-U04..U06 và Spec dùng dạng `X IS NULL OR ...` tường minh (SQLite coi NULL của `X >= 1900` là "đạt", nhưng viết tường minh để DDL đọc đúng ý).
+- Trạng thái từng bảng: `Roles`, `Users`, `AuthSessions` đã có migration cũ một phần; `ExternalLogins`, `EmailVerifications` mới chỉ có trong EF model + EnsureCreated, chưa có migration chính thức và chưa có luồng nghiệp vụ (P2/P5). Schema sẵn sàng không đồng nghĩa chức năng hoàn thành.
+- Không thêm `RoleId IN (1,2)`, `Role.Code IN ('User','Admin')`, CHECK phụ thuộc năm hiện tại hay CHECK ngoài 21 điều kiện đã duyệt.
+- `HasMaxLength` là metadata EF (SQLite không ép độ dài); CHECK mới là ràng buộc vật lý.
+- SQLite không có CHECK phức tạp được EF sinh tự động ở các module khác; với Identity, 21 CHECK trên là ràng buộc vật lý thực tế (P16 kiểm bằng ghi dữ liệu thật).
 
 ## PasswordHash nullable
 
-Hiện `AppUser.PasswordHash` là `string` non-null và `BlogDbContext` gọi `.IsRequired()`; snapshot cũng `IsRequired`. Khi có Google-only phải sửa **cả hai**: đổi kiểu model thành `string?`, bỏ `.IsRequired()` (hoặc `.IsRequired(false)`), và TV3 sinh migration đổi cột. Đăng nhập phải coi hash rỗng/null là không thể xác thực mật khẩu (`VerifyHashedPassword` với null trả `Failed`; code hiện dùng `user?.PasswordHash ?? dummyHash.Value`, cần giữ dummy hash để không lộ sự tồn tại).
+Hiện `AppUser.PasswordHash` là `string` non-null và `BlogDbContext` gọi `.IsRequired()`; snapshot cũng `IsRequired`. Khi có Google-only phải sửa **cả hai**: đổi kiểu model thành `string?`, bỏ `.IsRequired()` (hoặc `.IsRequired(false)`), và TV3 sinh migration đổi cột. Đăng nhập phải coi hash rỗng/null là không thể xác thực mật khẩu. Code P1.1 (`AuthController.Login`) kiểm `!string.IsNullOrEmpty(user?.PasswordHash)` **trước** khi xét kết quả xác minh: tài khoản không có hash thật vẫn chạy phép tính trên dummy hash để giữ luồng xử lý tương tự, nhưng luôn trả 401 chung, không tạo phiên, không rehash. Không phụ thuộc vào việc `VerifyHashedPassword` với null trả `Failed`.
+
+Lưu ý: dummy hash giữ cho luồng xử lý tương tự, **không** bảo đảm thời gian đáp ứng bằng nhau hoàn toàn (khác biệt do nhánh kiểm tra hash null, DB lookup và mạng vẫn còn).
+
 
 ## Version
 
