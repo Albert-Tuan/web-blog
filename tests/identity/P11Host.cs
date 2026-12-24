@@ -20,8 +20,10 @@ internal sealed class P11Host : IAsyncDisposable
     {
         public List<(string Email, string Url)> Verifications { get; } = [];
         public List<string> PasswordChanges { get; } = [];
+        public bool Fail { get; set; }
         public Task SendVerificationAsync(string email, string verificationUrl, CancellationToken ct)
         {
+            if (Fail) throw new MailUnavailableException();
             Verifications.Add((email, verificationUrl));
             return Task.CompletedTask;
         }
@@ -33,6 +35,7 @@ internal sealed class P11Host : IAsyncDisposable
     }
 
     public FakeMailSender Mail { get; } = new();
+    public bool FailMail { get; set; }
 
     public const string Password = "My long test passphrase 2026!";
 
@@ -41,8 +44,9 @@ internal sealed class P11Host : IAsyncDisposable
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public HttpClient Client { get; private set; } = null!;
 
-    public async Task<P11Host> StartAsync()
+    public async Task<P11Host> StartAsync(bool failMail = false)
     {
+        Mail.Fail = failMail;
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");

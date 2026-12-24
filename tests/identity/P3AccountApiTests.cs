@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using WebBlog.Api.Data;
 using WebBlog.Api.Modules.Identity;
+using WebBlog.Api.Modules.Identity.Models;
 using WebBlog.Api.Shared;
 
 namespace Module.Tests;
@@ -17,6 +18,17 @@ namespace Module.Tests;
 /// </summary>
 public sealed class P3AccountApiTests
 {
+    private sealed class ThrowingMailSender : IMailSender
+    {
+        public int Calls { get; private set; }
+        public Task SendVerificationAsync(string email, string verificationUrl, CancellationToken ct)
+        {
+            Calls++;
+            throw new MailUnavailableException();
+        }
+        public Task SendPasswordChangedAsync(string email, CancellationToken ct) => Task.CompletedTask;
+    }
+
     private static string? Code(HttpResponseMessage response)
     {
         using var body = JsonDocument.Parse(response.Content.ReadAsStringAsync().Result);
@@ -220,69 +232,186 @@ public sealed class P3AccountApiTests
             (await host.SendAsync(HttpMethod.Post, "/api/auth/login", new { email, password = newPassword })).StatusCode);
     }
 
+    private static async Task<(BlogDbContext Db, IServiceProvider Provider, P11Host.FakeMailSender Mail, string Database)> CreateBootstrapFixtureAsync(
+        string email, string password, IMailSender? mail = null, string? displayName = null)
+    {
+        var database = Path.Combine(Path.GetTempPath(), $"p3-bootstrap-{Guid.NewGuid():N}.db");
+        using (var connection = new SqliteConnection($"Data Source={database};Pooling=False"))
+        {
+            connection.Open();
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "PRAGMA foreign_keys=ON";
+            cmd.ExecuteNonQuery();
+        }
+        var db = new BlogDbContext(new DbContextOptionsBuilder<BlogDbContext>()
+            .UseSqlite($"Data Source={database};Pooling=False;Foreign Keys=True").Options);
+        await db.Database.EnsureCreatedAsync();
+        var fake = new P11Host.FakeMailSender();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["BootstrapAdmin:Email"] = email,
+            ["BootstrapAdmin:Password"] = password,
+            ["BootstrapAdmin:DisplayName"] = displayName ?? "Quản Trị Viên CLI",
+            ["IdentityMail:PublicOrigin"] = "http://localhost:5173",
+        }).Build());
+        services.AddSingleton<IMailSender>(mail ?? fake);
+        services.AddSingleton(db);
+        services.AddSingleton(new WriteTransactionOptions());
+        services.AddScoped<WriteTransaction>();
+        services.AddScoped<IPasswordHasher<WebBlog.Api.Models.AppUser>, PasswordHasher<WebBlog.Api.Models.AppUser>>();
+        services.AddScoped<EmailVerificationService>();
+        return (db, services.BuildServiceProvider(), fake, database);
+    }
+
     [Fact]
     public async Task Bootstrap_admin_cli_is_idempotent_and_sends_verification_to_configured_email()
     {
-        var database = Path.Combine(Path.GetTempPath(), $"p3-bootstrap-{Guid.NewGuid():N}.db");
         var adminEmail = $"cli-admin-{Guid.NewGuid():N}@example.test";
         var password = "Mật khẩu Admin cực mạnh 2026!";
+        var (db, provider, mail, database) = await CreateBootstrapFixtureAsync(adminEmail, password);
         try
         {
-            using (var connection = new SqliteConnection($"Data Source={database};Pooling=False"))
+            await BootstrapAdmin.RunAsync(provider, CancellationToken.None);
+
+            var user = await db.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == adminEmail.ToUpperInvariant());
+            Assert.Equal(2, user.RoleId);
+            Assert.True(user.IsActive);
+            Assert.False(user.EmailConfirmed);
+            Assert.NotNull(user.PasswordHash);
+            var sent = Assert.Single(mail.Verifications);
+            Assert.Equal(adminEmail, sent.Email);
+            var token = sent.Url.Split("#token=", 2)[1];
+            var verifier = provider.GetRequiredService<EmailVerificationService>();
+            Assert.True(await verifier.VerifyAsync(token, CancellationToken.None));
+
+            // Chạy lại: không ghi đè mật khẩu, không tạo user/token mới, không gửi thêm thư.
+            var oldHash = user.PasswordHash;
+            var confirmed = await db.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == adminEmail.ToUpperInvariant());
+            var oldVersion = confirmed.Version;
+            await BootstrapAdmin.RunAsync(provider, CancellationToken.None);
+            Assert.Single(db.Users, u => u.NormalizedEmail == adminEmail.ToUpperInvariant());
+            Assert.Single(mail.Verifications);
+            var after = await db.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == adminEmail.ToUpperInvariant());
+            Assert.Equal(oldHash, after.PasswordHash);
+            Assert.Equal(oldVersion, after.Version);
+        }
+        finally { await db.DisposeAsync(); File.Delete(database); }
+    }
+
+    [Fact]
+    public async Task Bootstrap_admin_rejects_missing_or_invalid_configuration()
+    {
+        var email = $"cfg-{Guid.NewGuid():N}@example.test";
+        var (db, provider, _, database) = await CreateBootstrapFixtureAsync("", "");
+        try
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => BootstrapAdmin.RunAsync(provider, CancellationToken.None));
+            Assert.Empty(db.Users);
+
+            var (db2, provider2, _, database2) = await CreateBootstrapFixtureAsync(email, "short");
+            try
             {
-                connection.Open();
-                using var cmd = connection.CreateCommand();
-                cmd.CommandText = "PRAGMA foreign_keys=ON";
-                cmd.ExecuteNonQuery();
+                await Assert.ThrowsAsync<InvalidOperationException>(() => BootstrapAdmin.RunAsync(provider2, CancellationToken.None));
+                Assert.Empty(db2.Users);
             }
-            await using (var db = new BlogDbContext(new DbContextOptionsBuilder<BlogDbContext>()
-                .UseSqlite($"Data Source={database};Pooling=False;Foreign Keys=True").Options))
+            finally { await db2.DisposeAsync(); File.Delete(database2); }
+        }
+        finally { await db.DisposeAsync(); File.Delete(database); }
+    }
+
+    [Fact]
+    public async Task Bootstrap_admin_never_elevates_existing_user_nor_unlocks_nor_overwrites_password()
+    {
+        var email = $"existing-{Guid.NewGuid():N}@example.test";
+        var (db, provider, mail, database) = await CreateBootstrapFixtureAsync(email, "Mật khẩu Admin cực mạnh 2026!");
+        try
+        {
+            var user = P11Db.NewUser(email, Role.UserId);
+            user.EmailConfirmed = false;
+            db.Users.Add(user);
+            await db.SaveChangesAsync();
+            var hash = user.PasswordHash;
+
+            await BootstrapAdmin.RunAsync(provider, CancellationToken.None);
+            var after = await db.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == email.ToUpperInvariant());
+            Assert.Equal(Role.UserId, after.RoleId);
+            Assert.Equal(hash, after.PasswordHash);
+            Assert.False(after.EmailConfirmed);
+            Assert.Empty(mail.Verifications);
+
+            // Admin đã xác nhận: vẫn không đổi trạng thái hay gửi mail.
+            await db.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(set => set.SetProperty(u => u.EmailConfirmed, true));
+            await BootstrapAdmin.RunAsync(provider, CancellationToken.None);
+            Assert.Empty(mail.Verifications);
+            Assert.True((await db.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id)).EmailConfirmed);
+
+            // Admin bị khóa / xóa mềm: không tự mở khóa, không tự xóa DeletedAt.
+            var lockedAt = DateTime.UtcNow;
+            await db.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(u => u.IsActive, false)
+                .SetProperty(u => u.DeletedAt, lockedAt));
+            await BootstrapAdmin.RunAsync(provider, CancellationToken.None);
+            var locked = await db.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id);
+            Assert.False(locked.IsActive);
+            Assert.NotNull(locked.DeletedAt);
+            Assert.Empty(mail.Verifications);
+        }
+        finally { await db.DisposeAsync(); File.Delete(database); }
+    }
+
+    [Fact]
+    public async Task Bootstrap_admin_mail_failure_then_recovery_allows_resend_without_duplicate_admin()
+    {
+        var email = $"mail-fail-{Guid.NewGuid():N}@example.test";
+        var password = "Mật khẩu Admin cực mạnh 2026!";
+        var failing = new ThrowingMailSender();
+        var (db, provider, _, database) = await CreateBootstrapFixtureAsync(email, password, failing);
+        try
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => BootstrapAdmin.RunAsync(provider, CancellationToken.None));
+            Assert.Equal(1, failing.Calls);
+            var admin = await db.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == email.ToUpperInvariant());
+            Assert.Equal(2, admin.RoleId);
+            Assert.False(admin.EmailConfirmed);
+            var token = await db.EmailVerifications.AsNoTracking().SingleAsync(v => v.UserId == admin.Id);
+            Assert.Null(token.UsedAt);
+            Assert.Null(token.RevokedAt);
+
+            // Chạy lại lần hai: không tạo Admin thứ hai, không gửi thêm thư.
+            await BootstrapAdmin.RunAsync(provider, CancellationToken.None);
+            Assert.Equal(1, failing.Calls);
+            Assert.Single(db.Users, u => u.NormalizedEmail == email.ToUpperInvariant());
+
+            // Khôi phục mail qua resend sau cooldown.
+            await db.EmailVerifications.ExecuteUpdateAsync(set => set.SetProperty(v => v.CreatedAt, DateTime.UtcNow.AddMinutes(-2)));
+            var (_, _, mail2, database2) = await CreateBootstrapFixtureAsync(email, password);
+            try
             {
-                await db.Database.EnsureCreatedAsync();
-                var mail = new P11Host.FakeMailSender();
                 var services = new ServiceCollection();
                 services.AddLogging();
                 services.AddSingleton(TimeProvider.System);
                 services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["BootstrapAdmin:Email"] = adminEmail,
-                    ["BootstrapAdmin:Password"] = password,
-                    ["BootstrapAdmin:DisplayName"] = "Quản Trị Viên CLI",
                     ["IdentityMail:PublicOrigin"] = "http://localhost:5173",
                 }).Build());
-                services.AddSingleton<IMailSender>(mail);
+                services.AddSingleton<IMailSender>(mail2);
                 services.AddSingleton(db);
-                services.AddSingleton<WebBlog.Api.Modules.Identity.WriteTransactionOptions>();
-                services.AddScoped<WebBlog.Api.Modules.Identity.WriteTransaction>();
-                services.AddScoped<Microsoft.AspNetCore.Identity.IPasswordHasher<WebBlog.Api.Models.AppUser>,
-                    Microsoft.AspNetCore.Identity.PasswordHasher<WebBlog.Api.Models.AppUser>>();
+                services.AddSingleton(new WriteTransactionOptions());
+                services.AddScoped<WriteTransaction>();
+                services.AddScoped<IPasswordHasher<WebBlog.Api.Models.AppUser>, PasswordHasher<WebBlog.Api.Models.AppUser>>();
                 services.AddScoped<EmailVerificationService>();
-                await using var provider = services.BuildServiceProvider();
-                await BootstrapAdmin.RunAsync(provider, CancellationToken.None);
-
-                var user = await db.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == adminEmail.ToUpperInvariant());
-                Assert.Equal(2, user.RoleId);
-                Assert.True(user.IsActive);
-                Assert.False(user.EmailConfirmed);
-                Assert.NotNull(user.PasswordHash);
-                var sent = Assert.Single(mail.Verifications);
-                Assert.Equal(adminEmail, sent.Email);
-                var token = sent.Url.Split("#token=", 2)[1];
-                var verifier = provider.GetRequiredService<EmailVerificationService>();
-                Assert.True(await verifier.VerifyAsync(token, CancellationToken.None));
-
-                // Chạy lại: không ghi đè mật khẩu, không tạo user/token mới.
-                var oldHash = user.PasswordHash;
-                var confirmed = await db.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == adminEmail.ToUpperInvariant());
-                var oldVersion = confirmed.Version;
-                await BootstrapAdmin.RunAsync(provider, CancellationToken.None);
-                Assert.Equal(1, await db.Users.CountAsync(u => u.NormalizedEmail == adminEmail.ToUpperInvariant()));
-                Assert.Equal(1, mail.Verifications.Count); // Không gửi thêm thư khi chạy lại.
-                var after = await db.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == adminEmail.ToUpperInvariant());
-                Assert.Equal(oldHash, after.PasswordHash);
-                Assert.Equal(oldVersion, after.Version);
+                await using var recovered = services.BuildServiceProvider();
+                var outcome = await recovered.GetRequiredService<EmailVerificationService>().ResendAsync(email, CancellationToken.None);
+                Assert.Equal(EmailVerificationService.IssueResult.Issued, outcome);
+                var sent = Assert.Single(mail2.Verifications);
+                Assert.True(await recovered.GetRequiredService<EmailVerificationService>().VerifyAsync(sent.Url.Split("#token=", 2)[1], CancellationToken.None));
+                Assert.True((await db.Users.AsNoTracking().SingleAsync(u => u.Id == admin.Id)).EmailConfirmed);
             }
+            finally { File.Delete(database2); }
         }
-        finally { File.Delete(database); }
+        finally { await db.DisposeAsync(); File.Delete(database); }
     }
 }

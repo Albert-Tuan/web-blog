@@ -211,6 +211,36 @@ public sealed class P2EmailVerificationTests
     }
 
     [Fact]
+    public async Task Mail_failure_returns_503_with_recoverable_token_and_no_session()
+    {
+        await using var host = await new P11Host().StartAsync(failMail: true);
+        var email = $"mail-503-{Guid.NewGuid():N}@example.test";
+        var register = await host.SendAsync(HttpMethod.Post, "/api/auth/register",
+            new { email, displayName = "Lỗi Thư", password = P11Host.Password });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, register.StatusCode);
+        using var problem = JsonDocument.Parse(await register.Content.ReadAsStringAsync());
+        Assert.Equal("mail_unavailable", problem.RootElement.GetProperty("code").GetString());
+        Assert.Empty(register.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies : []);
+
+        await using (var db = await host.OpenDbAsync())
+        {
+            Assert.Single(db.Users, u => u.NormalizedEmail == email.ToUpperInvariant() && !u.EmailConfirmed);
+            var token = Assert.Single(db.EmailVerifications.AsNoTracking());
+            Assert.Null(token.UsedAt);
+            Assert.Null(token.RevokedAt);
+        }
+
+        // Resend trong cooldown vẫn 429; hết cooldown thử lại khi mail đã khôi phục → 202 + xác minh được.
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await host.SendAsync(HttpMethod.Post, "/api/auth/resend-verification", new { email })).StatusCode);
+        await using (var db = await host.OpenDbAsync())
+            await db.EmailVerifications.ExecuteUpdateAsync(set => set.SetProperty(v => v.CreatedAt, DateTime.UtcNow.AddMinutes(-2)));
+        host.Mail.Fail = false;
+        Assert.Equal(HttpStatusCode.Accepted, (await host.SendAsync(HttpMethod.Post, "/api/auth/resend-verification", new { email })).StatusCode);
+        var verify = await host.SendAsync(HttpMethod.Post, "/api/auth/verify-email", new { token = ExtractToken(host, email) });
+        Assert.Equal(HttpStatusCode.NoContent, verify.StatusCode);
+    }
+
+    [Fact]
     public async Task Auth_rate_limit_returns_429_when_exceeded()
     {
         await using var host = await new P11Host().StartAsync();
