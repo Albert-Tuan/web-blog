@@ -136,8 +136,9 @@ public sealed class CliTaskTests
     {
         var database = Path.Combine(Path.GetTempPath(), $"cli-bootstrap-{Guid.NewGuid():N}.db");
         var result = await RunAsync(database, "--task", "bootstrap-admin");
+        // P2: bootstrap-admin cần cấu hình email/password; khi thiếu thì báo lỗi, không giả thành công.
         Assert.Equal(1, result.ExitCode);
-        Assert.Contains("chưa sẵn sàng", result.Output);
+        Assert.Contains("Thiếu BootstrapAdmin", result.Output);
         Assert.DoesNotContain("Now listening on", result.Output);
     }
 }

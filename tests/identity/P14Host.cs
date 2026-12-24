@@ -31,6 +31,7 @@ internal sealed class P14Host : IAsyncDisposable
 
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public HttpClient Client { get; private set; } = null!;
+    public P11Host.FakeMailSender Mail { get; } = new();
 
     public async Task<P14Host> StartAsync()
     {
@@ -39,6 +40,11 @@ internal sealed class P14Host : IAsyncDisposable
             builder.UseEnvironment("Testing");
             builder.UseContentRoot(IdentityHost.ApiContentRoot);
             builder.UseSetting("ConnectionStrings:BlogDatabase", $"Data Source={database};Pooling=False");
+            builder.ConfigureServices(services =>
+            {
+                services.Remove(services.Single(d => d.ServiceType == typeof(IMailSender)));
+                services.AddSingleton<IMailSender>(Mail);
+            });
             builder.ConfigureServices(services => services.AddSingleton<IStartupFilter>(new TestRouteFilter()));
         });
         await using (var scope = Factory.Services.CreateAsyncScope())
@@ -49,6 +55,19 @@ internal sealed class P14Host : IAsyncDisposable
 
     public HttpClient CreateClient() =>
         Factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+
+    /// <summary>P2: register 202 → verify bằng mail fake → login cấp phiên.</summary>
+    public async Task<HttpResponseMessage> RegisterVerifyLoginAsync(string email, string password = Password)
+    {
+        var register = await SendAsync(HttpMethod.Post, "/api/auth/register",
+            new { email, displayName = "Thành viên", password });
+        Assert.Equal(System.Net.HttpStatusCode.Accepted, register.StatusCode);
+        var mail = Assert.Single(Mail.Verifications, m => m.Email == email);
+        var token = mail.Url.Split("token=", 2)[1];
+        Assert.Equal(System.Net.HttpStatusCode.NoContent,
+            (await SendAsync(HttpMethod.Post, "/api/auth/verify-email", new { token })).StatusCode);
+        return await SendAsync(HttpMethod.Post, "/api/auth/login", new { email, password });
+    }
 
     public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, HttpClient? client = null)
     {

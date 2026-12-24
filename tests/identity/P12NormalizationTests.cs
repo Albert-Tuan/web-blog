@@ -62,10 +62,12 @@ public sealed class P12NormalizationTests
         var nfc = $"e\u0301-{suffix}@example.test";  // "e" + dấu sắc tổ hợp (NFD)
         var nfd = $"é-{suffix}@example.test";        // "é" dựng sẵn (NFC)
 
-        var first = await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email = nfc, password = P11Host.Password });
-        var second = await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email = nfd, password = P11Host.Password });
-        Assert.Equal(System.Net.HttpStatusCode.Created, first.StatusCode);
-        Assert.Equal(System.Net.HttpStatusCode.Created, second.StatusCode);
+        var first = await host.SendAsync(HttpMethod.Post, "/api/auth/register",
+            new { email = nfc, displayName = "Thành viên", password = P11Host.Password });
+        var second = await host.SendAsync(HttpMethod.Post, "/api/auth/register",
+            new { email = nfd, displayName = "Thành viên", password = P11Host.Password });
+        Assert.Equal(System.Net.HttpStatusCode.Accepted, first.StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.Accepted, second.StatusCode);
 
         await using var db = await host.OpenDbAsync();
         var users = await db.Users.AsNoTracking().Where(u => u.Email.Contains(suffix)).ToListAsync();
@@ -81,8 +83,8 @@ public sealed class P12NormalizationTests
         await using var host = await new P11Host().StartAsync();
         var suffix = Guid.NewGuid().ToString("N");
         var register = await host.SendAsync(HttpMethod.Post, "/api/auth/register",
-            new { email = $"  An.{suffix}@Example.Test  ", password = P11Host.Password });
-        Assert.Equal(System.Net.HttpStatusCode.Created, register.StatusCode);
+            new { email = $"  An.{suffix}@Example.Test  ", displayName = "Thành viên", password = P11Host.Password });
+        Assert.Equal(System.Net.HttpStatusCode.Accepted, register.StatusCode);
 
         await using var db = await host.OpenDbAsync();
         var user = await db.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == $"AN.{suffix.ToUpperInvariant()}@EXAMPLE.TEST");

@@ -77,9 +77,19 @@ public sealed class SharedContractsTests(IdentityHost host) : IClassFixture<Iden
             return request;
         }
 
-        var register = await client.SendAsync(await WithAsync("POST", "/api/auth/register", new { email = $"an-{suffix}@example.test", password = Password }));
-        Assert.Equal(HttpStatusCode.Created, register.StatusCode); // P0 giữ hành vi 201 kèm phiên.
+        var email = $"an-{suffix}@example.test";
+        var register = await client.SendAsync(await WithAsync("POST", "/api/auth/register",
+            new { email, displayName = "Thành viên", password = Password }));
+        Assert.Equal(HttpStatusCode.Accepted, register.StatusCode); // P2: 202, chưa cấp phiên.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/me")).StatusCode);
 
+        var mail = Assert.Single(host.Mail.Verifications, m => m.Email == email);
+        var token = mail.Url.Split("token=", 2)[1];
+        var verify = await client.SendAsync(await WithAsync("POST", "/api/auth/verify-email", new { token }));
+        Assert.Equal(HttpStatusCode.NoContent, verify.StatusCode);
+
+        var login = await client.SendAsync(await WithAsync("POST", "/api/auth/login", new { email, password = Password }));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         var me = await client.GetAsync("/api/auth/me");
         Assert.Equal(HttpStatusCode.OK, me.StatusCode);
 

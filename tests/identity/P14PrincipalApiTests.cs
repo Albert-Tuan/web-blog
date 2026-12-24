@@ -37,8 +37,7 @@ public sealed class P14PrincipalApiTests
     {
         await using var host = await new P14Host().StartAsync();
         var email = $"admin-{Guid.NewGuid():N}@example.test";
-        Assert.Equal(HttpStatusCode.Created,
-            (await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P14Host.Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RegisterVerifyLoginAsync(email)).StatusCode);
         // Tên giống quản trị viên: không bao giờ là bằng chứng quyền.
         await using (var db = await host.OpenDbAsync())
             await db.Users.ExecuteUpdateAsync(set => set.SetProperty(u => u.DisplayName, "Admin Quản Trị"));
@@ -84,13 +83,12 @@ public sealed class P14PrincipalApiTests
     public async Task P14_04_unconfirmed_user_keeps_201_session_but_unconfirmed_admin_gets_no_admin_rights()
     {
         await using var host = await new P14Host().StartAsync();
-        // User thường chưa xác nhận: register 201 + phiên như P1.
+        // P2: user thường xác minh email rồi mới đăng nhập được; Admin chưa xác nhận bị chặn 403 email_unconfirmed.
         var email = $"p1404-{Guid.NewGuid():N}@example.test";
-        var register = await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P14Host.Password });
-        Assert.Equal(HttpStatusCode.Created, register.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RegisterVerifyLoginAsync(email)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("/api/auth/me")).StatusCode);
 
-        // Admin chưa xác nhận trong fixture: login được nhưng không có quyền Admin.
+        // Admin chưa xác nhận trong fixture: không có quyền Admin và không đăng nhập được.
         using var adminClient = host.CreateClient();
         var adminEmail = $"unconfirmed-admin-{Guid.NewGuid():N}@example.test";
         await using (var db = await host.OpenDbAsync())
@@ -102,14 +100,14 @@ public sealed class P14PrincipalApiTests
             db.Users.Add(user);
             await db.SaveChangesAsync();
         }
-        Assert.Equal(HttpStatusCode.OK,
+        Assert.Equal(HttpStatusCode.Forbidden,
             (await host.SendAsync(HttpMethod.Post, "/api/auth/login", new { email = adminEmail, password = P14Host.Password }, adminClient)).StatusCode);
         Assert.False((await host.ActorAsync(adminClient)).IsAdmin);
         Assert.DoesNotContain("Admin", (await host.ActorAsync(adminClient)).Roles);
         // Không tự gán role khác và không đổi RoleId trong DB.
         await using (var db = await host.OpenDbAsync())
             Assert.Equal(2, (await db.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == adminEmail.ToUpperInvariant())).RoleId);
-        Assert.Equal(HttpStatusCode.Forbidden, (await adminClient.GetAsync(P14Host.AdminOnlyPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await adminClient.GetAsync(P14Host.AdminOnlyPath)).StatusCode);
     }
 
     [Fact]
@@ -117,10 +115,7 @@ public sealed class P14PrincipalApiTests
     {
         await using var host = await new P14Host().StartAsync();
         var email = $"p1405-{Guid.NewGuid():N}@example.test";
-        var register = await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P14Host.Password });
-        Assert.Equal(HttpStatusCode.Created, register.StatusCode);
-        // Ticket thật giải mã từ Set-Cookie của login (không in nội dung).
-        var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", new { email, password = P14Host.Password });
+        var login = await host.RegisterVerifyLoginAsync(email);
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         var ticketBefore = host.AuthenticationTicketExpiry(
             string.Join(",", login.Headers.GetValues("Set-Cookie")));
@@ -203,8 +198,7 @@ public sealed class P14PrincipalApiTests
     {
         await using var host = await new P14Host().StartAsync();
         var email = $"p1407-{Guid.NewGuid():N}@example.test";
-        Assert.Equal(HttpStatusCode.Created,
-            (await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P14Host.Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RegisterVerifyLoginAsync(email)).StatusCode);
         await using (var db = await host.OpenDbAsync())
             await db.Users.ExecuteUpdateAsync(set => set.SetProperty(u => u.DisplayName, "Tác Giả Công Khai"));
         var actor = await host.ActorAsync();
@@ -241,10 +235,9 @@ public sealed class P14PrincipalApiTests
     {
         await using var host = await new P14Host().StartAsync();
         var email = $"p1413-{Guid.NewGuid():N}@example.test";
-        Assert.Equal(HttpStatusCode.Created,
-            (await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P14Host.Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RegisterVerifyLoginAsync(email)).StatusCode);
 
-        // User chưa xác nhận (P1) vẫn có phiên hợp lệ và role User.
+        // User đã xác minh (P2) có phiên hợp lệ và role User.
         var user = await host.ActorAsync();
         Assert.Equal(["User"], user.Roles);
         Assert.False(user.IsAdmin);
@@ -260,16 +253,18 @@ public sealed class P14PrincipalApiTests
             db.Users.Add(admin);
             await db.SaveChangesAsync();
         }
-        Assert.Equal(HttpStatusCode.OK,
+        Assert.Equal(HttpStatusCode.Forbidden,
             (await host.SendAsync(HttpMethod.Post, "/api/auth/login", new { email = adminEmail, password = P14Host.Password }, adminClient)).StatusCode);
         var unconfirmed = await host.ActorAsync(adminClient);
         Assert.DoesNotContain("Admin", unconfirmed.Roles);
         Assert.False(unconfirmed.IsAdmin);
 
-        // Xác nhận email: claim Admin xuất hiện ở request kế tiếp.
+        // Xác nhận email rồi đăng nhập: claim Admin xuất hiện ở request kế tiếp.
         await using (var db = await host.OpenDbAsync())
             await db.Users.Where(u => u.NormalizedEmail == adminEmail.ToUpperInvariant())
                 .ExecuteUpdateAsync(set => set.SetProperty(u => u.EmailConfirmed, true));
+        Assert.Equal(HttpStatusCode.OK,
+            (await host.SendAsync(HttpMethod.Post, "/api/auth/login", new { email = adminEmail, password = P14Host.Password }, adminClient)).StatusCode);
         var confirmed = await host.ActorAsync(adminClient);
         Assert.Equal(["Admin"], confirmed.Roles);
         Assert.True(confirmed.IsAdmin);

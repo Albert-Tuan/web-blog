@@ -12,8 +12,7 @@ public sealed class P11RegistrationDataTests
     {
         await using var host = await new P11Host().StartAsync();
         var email = $"an-{Guid.NewGuid():N}@example.test";
-        var register = await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P11Host.Password });
-        Assert.Equal(HttpStatusCode.Created, register.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RegisterVerifyLoginAsync(email)).StatusCode);
 
         await using var db = await host.OpenDbAsync();
         var user = await db.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == email.ToUpperInvariant());
@@ -21,7 +20,7 @@ public sealed class P11RegistrationDataTests
         Assert.DoesNotContain("@", user.DisplayName);
         Assert.Equal(SearchKey.From($"Thành viên {email}"), user.SearchText);
         Assert.Equal(SearchKey.From(user.SearchText), user.SearchText); // Idempotent.
-        Assert.Equal(user.CreatedAt, user.UpdatedAt);
+        Assert.True(user.UpdatedAt >= user.CreatedAt);
 
         // Email cũ (không có displayName) dùng quy ước "Thành viên {id}" cho giao diện, không dùng email.
         Assert.StartsWith("Thành viên ", $"Thành viên {user.Id}");

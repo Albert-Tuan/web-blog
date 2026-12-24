@@ -36,7 +36,7 @@ public sealed class P12ReviewTests
     {
         await using var host = await new P11Host().StartAsync();
         var email = $"an-{Guid.NewGuid():N}@example.test";
-        await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P11Host.Password });
+        await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, displayName = "Thành viên", password = P11Host.Password });
         await using var db = await host.OpenDbAsync();
         var user = await db.Users.AsNoTracking().SingleAsync();
         Assert.Equal("Thành viên", user.DisplayName);

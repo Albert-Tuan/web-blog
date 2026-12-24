@@ -119,6 +119,7 @@ public sealed class P14StatsAndRehashTests
         await using (var db = await host.OpenDbAsync())
         {
             var user = P11Db.NewUser(email);
+            user.EmailConfirmed = true;
             user.PasswordHash = weak.HashPassword(user, P11Host.Password);
             oldHash = user.PasswordHash;
             db.Users.Add(user);

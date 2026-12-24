@@ -12,9 +12,7 @@ public sealed class P12RegisterBackfillTests
     {
         await using var host = await new P11Host().StartAsync();
         var email = $"an-{Guid.NewGuid():N}@example.test";
-        var register = await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P11Host.Password });
-        Assert.Equal(HttpStatusCode.Created, register.StatusCode);
-        host.AssertSessionCookie(register);
+        Assert.Equal(HttpStatusCode.OK, (await host.RegisterVerifyLoginAsync(email)).StatusCode);
 
         await using var db = await host.OpenDbAsync();
         var user = await db.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == email.ToUpperInvariant());

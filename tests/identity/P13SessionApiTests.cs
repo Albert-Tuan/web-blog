@@ -30,12 +30,9 @@ public sealed class P13SessionApiTests
         await using var host = await new P11Host().StartAsync();
         var email = $"p1301-{Guid.NewGuid():N}@example.test";
 
-        var register = await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P11Host.Password });
-        Assert.Equal(HttpStatusCode.Created, register.StatusCode);
-        Assert.True(HasAuthCookie(register));
+        var login = await host.RegisterVerifyLoginAsync(email);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("/api/auth/me")).StatusCode);
-
-        var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", new { email, password = P11Host.Password });
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         Assert.True(HasAuthCookie(login));
         Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("/api/auth/me")).StatusCode);
@@ -69,8 +66,7 @@ public sealed class P13SessionApiTests
     {
         await using var host = await new P11Host().StartAsync();
         var email = $"p1303-{Guid.NewGuid():N}@example.test";
-        Assert.Equal(HttpStatusCode.Created,
-            (await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P11Host.Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RegisterVerifyLoginAsync(email)).StatusCode);
 
         await using (var db = await host.OpenDbAsync())
             Assert.Equal(1, await db.AuthSessions.ExecuteDeleteAsync());
@@ -91,8 +87,7 @@ public sealed class P13SessionApiTests
     {
         await using var host = await new P11Host().StartAsync();
         var email = $"p1306-{Guid.NewGuid():N}@example.test";
-        Assert.Equal(HttpStatusCode.Created,
-            (await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P11Host.Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RegisterVerifyLoginAsync(email)).StatusCode);
 
         // Khóa nhưng cố ý giữ dòng phiên: chính validation phải từ chối.
         await using (var db = await host.OpenDbAsync())
@@ -139,8 +134,7 @@ public sealed class P13SessionApiTests
         var email = $"p1307-{Guid.NewGuid():N}@example.test";
 
         // Client A đăng ký, client B đăng nhập cùng tài khoản: hai phiên độc lập.
-        var register = await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P11Host.Password });
-        Assert.Equal(HttpStatusCode.Created, register.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RegisterVerifyLoginAsync(email)).StatusCode);
         using var clientB = host.CreateClient();
         var loginB = await host.SendAsync(HttpMethod.Post, "/api/auth/login", new { email, password = P11Host.Password }, clientB);
         Assert.Equal(HttpStatusCode.OK, loginB.StatusCode);
@@ -161,8 +155,7 @@ public sealed class P13SessionApiTests
     {
         await using var host = await new P11Host().StartAsync();
         var email = $"p1309-{Guid.NewGuid():N}@example.test";
-        Assert.Equal(HttpStatusCode.Created,
-            (await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P11Host.Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RegisterVerifyLoginAsync(email)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await host.SendAsync(HttpMethod.Post, "/api/auth/logout", null)).StatusCode);
 
         // Fixture: lỗi DB ngay khi ghi phiên.
@@ -192,8 +185,7 @@ public sealed class P13SessionApiTests
     {
         await using var host = await new P11Host().StartAsync();
         var email = $"p1310-{Guid.NewGuid():N}@example.test";
-        Assert.Equal(HttpStatusCode.Created,
-            (await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P11Host.Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RegisterVerifyLoginAsync(email)).StatusCode);
         using var secondDevice = host.CreateClient();
         Assert.Equal(HttpStatusCode.OK,
             (await host.SendAsync(HttpMethod.Post, "/api/auth/login", new { email, password = P11Host.Password }, secondDevice)).StatusCode);
@@ -246,8 +238,7 @@ public sealed class P13SessionApiTests
     {
         await using var host = await new P11Host().StartAsync();
         var email = $"p1311-{Guid.NewGuid():N}@example.test";
-        Assert.Equal(HttpStatusCode.Created,
-            (await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P11Host.Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RegisterVerifyLoginAsync(email)).StatusCode);
 
         var withoutCsrf = await host.Client.PostAsJsonAsync("/api/auth/logout", new { });
         Assert.Equal(HttpStatusCode.BadRequest, withoutCsrf.StatusCode);
@@ -262,8 +253,7 @@ public sealed class P13SessionApiTests
     {
         await using var host = await new P11Host().StartAsync();
         var email = $"p1312-{Guid.NewGuid():N}@example.test";
-        Assert.Equal(HttpStatusCode.Created,
-            (await host.SendAsync(HttpMethod.Post, "/api/auth/register", new { email, password = P11Host.Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RegisterVerifyLoginAsync(email)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await host.SendAsync(HttpMethod.Post, "/api/auth/logout", null)).StatusCode);
 
         // Điểm đồng bộ trong fixture: ngay trước khi ghi phiên, tài khoản bị khóa.
