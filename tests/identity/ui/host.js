@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -18,7 +19,7 @@ async function freePort() {
 }
 
 async function ready(url) {
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 300; i++) {
     try { if ((await fetch(url)).ok) return; } catch { /* Đang khởi động. */ }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
@@ -43,9 +44,8 @@ async function stopChild({ child, exited }) {
 }
 
 /// <summary>
-/// Host UI test P2: API thật + Vite thật + FakeMailSender chạy trong API process test
-/// (chỉ đọc token từ mail fake qua endpoint /test/... KHÔNG có trong production).
-/// Thay vào đó test gọi verify qua helper đọc token từ file mail tạm do API ghi ở Testing.
+/// Independent test-only host: API thật + Vite thật + SQLite tạm (EnsureCreated qua fixture Testing)
+/// + OutboxMailSender chỉ bật ở Testing. Không dùng official migration; không đụng production.
 /// </summary>
 export async function startServers() {
   const temporary = await mkdtemp(path.join(tmpdir(), 'identity-ui-'));
@@ -65,10 +65,10 @@ export async function startServers() {
   };
 
   try {
-    // UI test dùng SQLite tạm với EnsureCreated (đồng bộ EF model hiện tại, gồm 21 CHECK).
-    // Official migration của P1.6 vẫn do TV3 sinh, nên không dùng --task migrate ở đây.
+    // Test-only host: schema SQLite tạm bằng EnsureCreated (21 CHECK) qua fixture Testing.
+    // Đây là independent test schema, KHÔNG phải official migration của TV3.
     const schema = spawnSync('dotnet', [dll, '--task', 'ensure-created'],
-      { cwd: root, env: { ...environment, ASPNETCORE_ENVIRONMENT: 'Development' }, encoding: 'utf8' });
+      { cwd: root, env: { ...environment, ASPNETCORE_ENVIRONMENT: 'Testing' }, encoding: 'utf8' });
     if (schema.error) throw schema.error;
     if (schema.status !== 0) throw new Error(schema.stdout + schema.stderr);
 
@@ -76,7 +76,7 @@ export async function startServers() {
     const web = `http://127.0.0.1:${webPort}`, api = `http://127.0.0.1:${apiPort}`;
     processes.push(start('dotnet', [dll], {
       cwd: project, stdio: 'ignore',
-      env: { ...environment, ASPNETCORE_ENVIRONMENT: 'Development', ASPNETCORE_URLS: api, Cors__AllowedOrigins__0: web, Auth__RequestsPerMinute: '500', Logging__LogLevel__Default: 'Warning' },
+      env: { ...environment, ASPNETCORE_ENVIRONMENT: 'Testing', ASPNETCORE_URLS: api, Cors__AllowedOrigins__0: web, Auth__RequestsPerMinute: '500', Logging__LogLevel__Default: 'Warning' },
     }));
     processes.push(start(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', `${webPort}`, '--strictPort'], {
       cwd: root, stdio: 'ignore', env: { ...process.env, VITE_API_BASE_URL: `${api}/api` },
@@ -88,15 +88,16 @@ export async function startServers() {
     await ready(web);
     const died = processes.find(process => process.spawnError || process.child.exitCode !== null);
     if (died) throw died.spawnError ?? new Error(`Server thoát sớm (mã ${died.child.exitCode}).`);
-    return { web, api, mailDir, stop, async verificationTokenFor(email) {
+    return { web, api, mailDir, database: path.join(temporary, 'test.db'), stop, async verificationTokenFor(email) {
       for (let i = 0; i < 60; i++) {
         try {
           const files = await readdir(mailDir);
           for (const file of files) {
-            if (!file.startsWith('verify-')) continue;
-            const content = await (await import('node:fs/promises')).readFile(path.join(mailDir, file), 'utf8');
+            if (!file.startsWith('verification-')) continue;
+            const content = await readFile(path.join(mailDir, file), 'utf8');
             const entry = JSON.parse(content);
-            if (entry.email === email) return entry.url.split('#token=')[1];
+            if (entry.email === email && typeof entry.url === 'string' && entry.url.includes('/verify-email#token='))
+              return entry.url.split('#token=')[1];
           }
         } catch { /* Thư chưa ghi xong. */ }
         await new Promise(resolve => setTimeout(resolve, 100));

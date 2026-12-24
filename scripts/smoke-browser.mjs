@@ -51,16 +51,17 @@ async function stop(process) {
 try {
   dotnet('tool', 'restore');
   dotnet('build', project);
-  // P1.6 official migration vẫn do TV3 tạo; smoke dùng EnsureCreated trên DB tạm để khớp EF model.
-  dotnet(path.join(project, 'bin/Debug/net10.0/WebBlog.Api.dll'), '--task', 'ensure-created', '--environment', 'Development');
+  // Independent test schema (EnsureCreated trong Testing-only host fixture), KHÔNG phải official migration.
+  dotnet(path.join(project, 'bin/Debug/net10.0/WebBlog.Api.dll'), '--task', 'ensure-created', '--environment', 'Testing');
   async function tokenFor(email) {
     for (let i = 0; i < 60; i++) {
       try {
         const files = await readdir(outbox);
         for (const file of files) {
-          if (!file.startsWith('verify-')) continue;
+          if (!file.startsWith('verification-')) continue;
           const entry = JSON.parse(await readFile(path.join(outbox, file), 'utf8'));
-          if (entry.email.toLowerCase() === email.toLowerCase()) return entry.url.split('#token=')[1];
+          if (entry.email?.toLowerCase() === email.toLowerCase() && typeof entry.url === 'string' && entry.url.includes('/verify-email#token='))
+            return entry.url.split('#token=')[1];
         }
       } catch { /* Thư chưa ghi xong. */ }
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -76,7 +77,7 @@ try {
   const apiPort = await freePort(), webPort = await freePort();
   const web = `http://127.0.0.1:${webPort}`, api = `http://127.0.0.1:${apiPort}`;
   serve('dotnet', [path.join(project, 'bin/Debug/net10.0/WebBlog.Api.dll')], project, {
-    ...environment, ASPNETCORE_ENVIRONMENT: 'Development', ASPNETCORE_URLS: api,
+    ...environment, ASPNETCORE_ENVIRONMENT: 'Testing', ASPNETCORE_URLS: api,
     Cors__AllowedOrigins__0: web, Auth__RequestsPerMinute: '200', Logging__LogLevel__Default: 'Warning',
   });
   serve(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', `${webPort}`, '--strictPort'], root, {
