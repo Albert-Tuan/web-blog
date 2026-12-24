@@ -47,8 +47,7 @@ export default function ListToolbar({ query = {}, onChange, filters = [], sorts 
             value={query.sort ?? ''}
             onChange={event => {
               const [sortBy, sortOrder] = (event.target.value || '|').split('|');
-              update('sort', event.target.value);
-              onChange?.({ sortBy: sortBy || undefined, sortOrder: sortOrder || undefined });
+              onChange?.({ sort: event.target.value, sortBy: sortBy || undefined, sortOrder: sortOrder || undefined });
             }}
           >
             {sorts.map(sort => (
