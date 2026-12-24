@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Configuration;
 using WebBlog.Api.Shared;
 
 namespace WebBlog.Api.Modules.Identity;
@@ -16,10 +17,17 @@ public static class IdentityModule
         var services = builder.Services;
         services.AddHttpContextAccessor();
         services.AddSingleton(TimeProvider.System);
+        services.Configure<IdentityMailOptions>(builder.Configuration.GetSection("IdentityMail"));
+        // Chưa cấu hình SMTP: production báo mail_unavailable; test thay bằng fake.
+        if (!string.IsNullOrWhiteSpace(builder.Configuration["TestingMail:OutboxDir"]))
+            services.AddSingleton<IMailSender, OutboxMailSender>();
+        else
+            services.AddSingleton<IMailSender, UnconfiguredMailSender>();
         services.AddScoped<ICurrentActor, CurrentActor>();
         // Nơi duy nhất cấp/thu hồi phiên và kiểm phiên cookie mỗi request.
         services.AddScoped<SessionService>();
         services.AddScoped<SessionValidator>();
+        services.AddScoped<EmailVerificationService>();
         // Write transaction quản trị (D21) và nghiệp vụ tài khoản; P4 mới nối endpoint.
         services.AddSingleton(new WriteTransactionOptions());
         services.AddScoped<WriteTransaction>();
@@ -32,7 +40,7 @@ public static class IdentityModule
 
     public static void Map(WebApplication app)
     {
-        // F0: chưa có endpoint Identity; các màn tài khoản/quản trị thuộc P2–P4.
+        // Các endpoint Identity/Profile do AuthController (route /api/auth và /api/me) phục vụ qua MapControllers.
     }
 
     /// <summary>Chuẩn hóa dữ liệu dẫn xuất (SearchText) an toàn khi chạy lại. Không đổi quyền hay trạng thái.</summary>
@@ -42,7 +50,7 @@ public static class IdentityModule
         await IdentityBackfill.RunAsync(db, ct);
     }
 
-    /// <summary>Tạo Admin đầu tiên bằng CLI. Chưa cài ở F0 nên phải báo lỗi, không giả thành công.</summary>
+    /// <summary>Tạo Admin đầu tiên bằng CLI (Spec I1); chạy lại không ghi đè mật khẩu hay nâng quyền.</summary>
     public static Task BootstrapAdminAsync(IServiceProvider services, CancellationToken ct) =>
-        throw new NotSupportedException("bootstrap-admin chưa sẵn sàng ở F0; sẽ được cài ở P2.");
+        BootstrapAdmin.RunAsync(services, ct);
 }

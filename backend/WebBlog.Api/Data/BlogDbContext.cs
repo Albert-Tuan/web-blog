@@ -7,6 +7,12 @@ namespace WebBlog.Api.Data;
 
 public class BlogDbContext(DbContextOptions<BlogDbContext> options) : DbContext(options)
 {
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+        // P1.6 đã khai 21 CHECK trong model khi official migration của TV3 còn pending.
+        // Runtime --task migrate vẫn chạy được trên DB trống đến khi TV3 sinh migration mới.
+        optionsBuilder.ConfigureWarnings(warnings => warnings.Ignore(
+            Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
+
     public DbSet<Post> Posts => Set<Post>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();

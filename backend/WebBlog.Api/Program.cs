@@ -89,6 +89,11 @@ static async Task<int> RunTaskAsync(WebApplication app, string? task)
             case "migrate":
                 await services.GetRequiredService<BlogDbContext>().Database.MigrateAsync();
                 break;
+            case "ensure-created":
+                if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
+                    throw new InvalidOperationException("ensure-created chỉ dùng cho test.");
+                await services.GetRequiredService<BlogDbContext>().Database.EnsureCreatedAsync();
+                break;
             case "backfill":
                 await IdentityModule.BackfillAsync(services, CancellationToken.None);
                 await BlogModule.BackfillAsync(services, CancellationToken.None);
@@ -98,7 +103,7 @@ static async Task<int> RunTaskAsync(WebApplication app, string? task)
                 await IdentityModule.BootstrapAdminAsync(services, CancellationToken.None);
                 break;
             default:
-                await Console.Error.WriteLineAsync($"Unknown task '{task}'. Supported: migrate, backfill, bootstrap-admin.");
+                await Console.Error.WriteLineAsync($"Unknown task '{task}'. Supported: migrate, backfill, bootstrap-admin, ensure-created.");
                 return 2;
         }
         return 0;

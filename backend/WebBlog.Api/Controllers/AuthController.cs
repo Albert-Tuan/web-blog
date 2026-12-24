@@ -14,76 +14,119 @@ using WebBlog.Api.Data;
 using WebBlog.Api.Models;
 using WebBlog.Api.Modules.Identity;
 using WebBlog.Api.Modules.Identity.Models;
+using WebBlog.Api.Shared;
 
 namespace WebBlog.Api.Controllers;
 
 [ApiController]
-[Route("api/auth")]
+[Route("api")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
-    DummyPasswordHash dummyHash, IAntiforgery antiforgery, SessionService sessions, TimeProvider time) : ControllerBase
+    DummyPasswordHash dummyHash, IAntiforgery antiforgery, SessionService sessions,
+    EmailVerificationService verifications, TimeProvider time) : ControllerBase
 {
-    [HttpGet("csrf")]
+    [HttpGet("auth/csrf")]
     public IActionResult Csrf()
     {
         var tokens = antiforgery.GetAndStoreTokens(HttpContext);
         return Ok(new { Token = tokens.RequestToken });
     }
 
-    [HttpPost("register"), EnableRateLimiting("auth")]
-    public async Task<ActionResult<UserResponse>> Register(RegisterRequest request, CancellationToken ct)
+    [HttpPost("auth/register"), EnableRateLimiting("auth")]
+    public async Task<IActionResult> Register(RegisterRequest request, CancellationToken ct)
     {
         var normalizedEmail = request.Email.ToUpperInvariant();
         if (await db.Users.AnyAsync(user => user.NormalizedEmail == normalizedEmail, ct))
             return Problem(statusCode: 409, title: "Email đã được đăng ký.");
 
-        // F0 chưa gửi displayName: dùng tên trung tính thay vì email. TV3 đổi dữ liệu cũ thành "Thành viên {id}".
-        const string defaultDisplayName = "Thành viên";
+        var displayName = AccountNormalization.NormalizeDisplayName(request.DisplayName);
         var now = time.GetUtcNow().UtcDateTime;
         var user = new AppUser
         {
             Email = request.Email, NormalizedEmail = normalizedEmail,
-            DisplayName = AccountNormalization.NormalizeDisplayName(defaultDisplayName),
-            SearchText = AccountNormalization.BuildSearchText(defaultDisplayName, request.Email),
+            DisplayName = displayName,
+            SearchText = AccountNormalization.BuildSearchText(displayName, request.Email),
             RoleId = Role.UserId, IsActive = true, EmailConfirmed = false, DeletedAt = null,
             Version = 1, CreatedAt = now, UpdatedAt = now
         };
         user.PasswordHash = hasher.HashPassword(user, request.Password);
         db.Users.Add(user);
+        string rawToken;
         try
         {
+            await db.SaveChangesAsync(ct);
+            // UserId có thật sau khi insert; tạo token trong cùng transaction/quy trình commit.
+            rawToken = EmailVerificationService.CreateToken(db, user.Id, now);
             await db.SaveChangesAsync(ct);
         }
         catch (DbUpdateException error) when (error.InnerException is SqliteException { SqliteErrorCode: 19, SqliteExtendedErrorCode: 2067 })
         {
-            // The unique index also protects concurrent registrations of the same email.
             return Problem(statusCode: 409, title: "Email đã được đăng ký.");
         }
-        // P1: register vẫn cấp phiên và trả 201 (chỉ P2 mới tách sang 202 + xác nhận email).
-        var session = await sessions.StartAsync(user.Id, CurrentSessionId, ct);
-        if (session is not null) await SignInAsync(user, session);
-        return CreatedAtAction(nameof(Me), UserResponse.From(user));
+
+        // P2: commit user + token trước; lỗi gửi mail trả 503 mail_unavailable có hành động gửi lại,
+        // không tạo user thứ hai khi bấm lại, không phát phiên.
+        try
+        {
+            await verifications.SendAsync(user.Email, rawToken, ct);
+        }
+        catch (MailUnavailableException)
+        {
+            return CodeProblem(503, "mail_unavailable", "Không gửi được email xác minh. Vui lòng dùng Gửi lại thư.");
+        }
+        return StatusCode(202, new { verificationRequired = true, resendAfterSeconds = 60 });
     }
 
-    [HttpPost("login"), EnableRateLimiting("auth")]
-    public async Task<ActionResult<UserResponse>> Login(LoginRequest request, CancellationToken ct)
+    [HttpPost("auth/verify-email"), EnableRateLimiting("auth")]
+    public async Task<IActionResult> VerifyEmail(VerifyEmailRequest request, CancellationToken ct)
+    {
+        if (!await verifications.VerifyAsync(request.Token, ct))
+            return CodeProblem(400, "verification_invalid", "Mã xác minh không hợp lệ, đã dùng hoặc đã hết hạn.");
+        return NoContent();
+    }
+
+    [HttpPost("auth/resend-verification"), EnableRateLimiting("auth")]
+    public async Task<IActionResult> ResendVerification(ResendVerificationRequest request, CancellationToken ct)
+    {
+        var result = await verifications.ResendAsync(request.Email, null, null, ct);
+        // Không lộ sự tồn tại của tài khoản; cooldown vẫn trả 429.
+        if (result == EmailVerificationService.IssueResult.Cooldown)
+            return CodeProblem(429, "resend_cooldown", "Vui lòng đợi 60 giây trước khi gửi lại.");
+        if (result == EmailVerificationService.IssueResult.MailUnavailable)
+            return CodeProblem(503, "mail_unavailable", "Không gửi được email xác minh. Vui lòng thử lại sau.");
+        return StatusCode(202, new { verificationRequired = true, resendAfterSeconds = 60 });
+    }
+
+    [HttpPost("auth/login"), EnableRateLimiting("auth")]
+    public async Task<ActionResult<UserResponse>> Login(LoginRequest request, CancellationToken ct) =>
+        await AuthenticateAsync(request, adminOnly: false, ct);
+
+    [HttpPost("auth/admin-login"), EnableRateLimiting("auth")]
+    public async Task<ActionResult<UserResponse>> AdminLogin(LoginRequest request, CancellationToken ct) =>
+        await AuthenticateAsync(request, adminOnly: true, ct);
+
+    private async Task<ActionResult<UserResponse>> AuthenticateAsync(LoginRequest request, bool adminOnly, CancellationToken ct)
     {
         var email = request.Email.ToUpperInvariant();
         var user = await db.Users.SingleOrDefaultAsync(user => user.NormalizedEmail == email, ct);
-        // Tài khoản không có hash thật (Google-only) vẫn chạy phép tính giả để giữ luồng xử lý tương tự,
-        // nhưng luôn bị từ chối đăng nhập bằng mật khẩu: không tạo phiên, không rehash.
         var hasPassword = !string.IsNullOrEmpty(user?.PasswordHash);
         var verification = hasher.VerifyHashedPassword(user ?? new AppUser(),
             hasPassword ? user!.PasswordHash! : dummyHash.Value, request.Password);
         if (user is null || !hasPassword || verification == PasswordVerificationResult.Failed)
             return InvalidCredentials();
 
-        // D19: tài khoản khóa hoặc xóa mềm trả cùng 401 chung, không lộ email_unconfirmed.
-        // Hash mới (nếu cần rehash) tính trước, không giữ khóa ghi khi băm; sau đó cấp phiên và
-        // ghi rehash trong CÙNG giao dịch: lỗi ghi rehash rollback cả phiên, không để dòng phiên mồ côi.
+        // D19: chỉ sau khi đúng mật khẩu mới phân biệt trạng thái tài khoản.
+        if (user.DeletedAt is not null || !user.IsActive) return InvalidCredentials();
+        if (!user.EmailConfirmed) return CodeProblem(403, "email_unconfirmed", "Vui lòng xác minh email trước khi đăng nhập.");
+
+        var roleCode = await db.Roles.Where(role => role.Id == user.RoleId).Select(role => role.Code)
+            .SingleOrDefaultAsync(ct);
+        if (roleCode is not ("Admin" or "User")) return InvalidCredentials();
+        if (adminOnly && roleCode != "Admin") return CodeProblem(403, "admin_required", "Tài khoản không có quyền quản trị.");
+
         var rehashed = verification == PasswordVerificationResult.SuccessRehashNeeded
-            ? hasher.HashPassword(user!, request.Password) : null;
-        var session = await sessions.StartAsync(user!.Id, CurrentSessionId, ct, async () =>
+            ? hasher.HashPassword(user, request.Password) : null;
+        var session = await sessions.StartAsync(user.Id, CurrentSessionId, ct, async () =>
         {
             if (rehashed is null) return;
             user.PasswordHash = rehashed;
@@ -91,23 +134,23 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
         });
         if (session is null) return InvalidCredentials();
 
-        await SignInAsync(user, session);
-        return Ok(UserResponse.From(user));
+        await SignInAsync(user, roleCode, session);
+        return Ok(UserResponse.From(user, roleCode));
     }
 
-    [HttpGet("me"), Authorize]
+    [HttpGet("auth/me"), Authorize]
     public async Task<ActionResult<UserResponse>> Me(CancellationToken ct)
     {
         var id = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Id == id, ct);
-        return user is null ? Unauthorized() : Ok(UserResponse.From(user));
+        if (user is null || !user.EmailConfirmed) return Unauthorized();
+        var role = await RoleCodeAsync(user.RoleId, ct);
+        return Ok(UserResponse.From(user, role));
     }
 
-    [HttpPost("logout")]
+    [HttpPost("auth/logout")]
     public async Task<IActionResult> Logout(CancellationToken ct)
     {
-        // Idempotent: an expired/missing session can still be signed out.
-        // Chỉ thu hồi đúng phiên hiện tại của đúng chủ phiên, không đụng thiết bị khác.
         var sessionId = User.FindFirstValue("session_id");
         if (sessionId is not null && int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
             await db.AuthSessions.Where(session => session.Id == sessionId && session.UserId == userId).ExecuteDeleteAsync(ct);
@@ -115,7 +158,91 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
         return NoContent();
     }
 
+    [HttpGet("me/profile"), Authorize]
+    public async Task<ActionResult<ProfileResponse>> GetProfile(CancellationToken ct)
+    {
+        var id = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id && u.DeletedAt == null, ct);
+        if (user is null || !user.EmailConfirmed) return Unauthorized();
+        var role = await RoleCodeAsync(user.RoleId, ct);
+        return Ok(ProfileResponse.From(user, role));
+    }
+
+    [HttpPut("me/profile"), Authorize]
+    public async Task<ActionResult<ProfileResponse>> UpdateProfile(UpdateProfileRequest request, CancellationToken ct)
+    {
+        var id = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var displayName = AccountNormalization.NormalizeDisplayName(request.DisplayName);
+        var normalizedPhone = request.PhoneNumber?.Trim();
+        var address = request.Address?.Trim();
+        var now = time.GetUtcNow().UtcDateTime;
+
+        var rows = await db.Users
+            .Where(u => u.Id == id && u.Version == request.Version && u.IsActive && u.DeletedAt == null && u.EmailConfirmed)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(u => u.DisplayName, displayName)
+                .SetProperty(u => u.BirthYear, request.BirthYear)
+                .SetProperty(u => u.Address, address)
+                .SetProperty(u => u.PhoneNumber, normalizedPhone)
+                .SetProperty(u => u.SearchText, AccountNormalization.BuildSearchText(displayName, ""))
+                .SetProperty(u => u.Version, u => u.Version + 1)
+                .SetProperty(u => u.UpdatedAt, now), ct);
+        if (rows == 0)
+        {
+            var exists = await db.Users.AnyAsync(u => u.Id == id && u.DeletedAt == null, ct);
+            return exists
+                ? CodeProblem(409, "stale_version", "Hồ sơ đã thay đổi ở nơi khác. Vui lòng tải lại.")
+                : Unauthorized();
+        }
+        var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == id, ct);
+        // SearchText = SearchKey.From(DisplayName + " " + Email) theo hợp đồng D17.
+        var expected = AccountNormalization.BuildSearchText(user.DisplayName, user.Email);
+        if (user.SearchText != expected)
+        {
+            await db.Users.Where(u => u.Id == id && u.Version == user.Version)
+                .ExecuteUpdateAsync(set => set.SetProperty(u => u.SearchText, expected), ct);
+            user.SearchText = expected;
+        }
+        var role = await RoleCodeAsync(user.RoleId, ct);
+        return Ok(ProfileResponse.From(user, role));
+    }
+
+    [HttpPut("me/password"), Authorize]
+    public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken ct)
+    {
+        var id = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == id && u.IsActive && u.DeletedAt == null, ct);
+        if (user is null || string.IsNullOrEmpty(user.PasswordHash)) return BadRequest("Tài khoản chưa có mật khẩu để đổi.");
+        var result = hasher.VerifyHashedPassword(user, user.PasswordHash, request.CurrentPassword);
+        if (result == PasswordVerificationResult.Failed)
+            return CodeProblem(400, "invalid_current_password", "Mật khẩu hiện tại không đúng.");
+
+        var newHash = hasher.HashPassword(user, request.NewPassword);
+        var now = time.GetUtcNow().UtcDateTime;
+        // Cập nhật hash, tăng Version và thu hồi mọi phiên trong CÙNG giao dịch.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            user.PasswordHash = newHash;
+            user.Version++;
+            user.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await sessions.RevokeAllAsync(user.Id, ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+        await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        return NoContent();
+    }
+
     private string? CurrentSessionId => User.FindFirstValue("session_id");
+
+    private async Task<string?> RoleCodeAsync(int roleId, CancellationToken ct) =>
+        await db.Roles.AsNoTracking().Where(r => r.Id == roleId).Select(r => r.Code).SingleOrDefaultAsync(ct);
 
     private static ActionResult InvalidCredentials() =>
         new ObjectResult(new ProblemDetails
@@ -125,11 +252,15 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
             Extensions = { ["code"] = "invalid_credentials" }
         }) { StatusCode = StatusCodes.Status401Unauthorized };
 
-    private async Task SignInAsync(AppUser user, AuthSession session)
+    private static ActionResult CodeProblem(int status, string code, string title) =>
+        new ObjectResult(new ProblemDetails
+        {
+            Status = status, Title = title, Extensions = { ["code"] = code }
+        }) { StatusCode = status };
+
+    private async Task SignInAsync(AppUser user, string? roleCode, AuthSession session)
     {
-        // Cùng quy tắc dựng principal với SessionValidator ở request sau (tên công khai, role hợp lệ).
-        var roleCode = await db.Roles.Where(role => role.Id == user.RoleId).Select(role => role.Code)
-            .SingleOrDefaultAsync();
+        // Admin claim chỉ khi đã xác nhận email (P2 đã chặn chưa xác nhận ở login).
         var principal = SessionValidator.BuildPrincipal(new SessionIdentity(user.Id,
             SessionValidator.PublicName(user.Id, user.DisplayName),
             SessionValidator.ResolvedRole(roleCode, user.EmailConfirmed), session.Id));
