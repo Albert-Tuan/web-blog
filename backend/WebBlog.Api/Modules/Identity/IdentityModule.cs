@@ -33,6 +33,7 @@ public static class IdentityModule
         services.AddSingleton(new WriteTransactionOptions());
         services.AddScoped<WriteTransaction>();
         services.AddScoped<AdminAccountService>();
+        services.AddScoped<AdminWrites>();
         services.AddScoped<IIdentityStats, IdentityStats>();
         services.AddScoped<IAuthorizationHandler, AdminAuthorizationHandler>();
         services.AddAuthorization(options => options.AddPolicy(AdminOnlyPolicy, policy =>

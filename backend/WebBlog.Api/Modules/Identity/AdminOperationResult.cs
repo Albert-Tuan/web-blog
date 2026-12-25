@@ -15,6 +15,8 @@ public enum AdminOperationError
     LastAdmin,
     SelfAction,
     InvalidRole,
+    DuplicateEmail,
+    MailUnavailable,
     DatabaseBusy,
     DatabaseLocked
 }
