@@ -58,7 +58,7 @@ public class AdminUsersController(AdminAccountService accounts, AdminWrites writ
     }
 
     [HttpPut("users/{id:int}")]
-    public async Task<ActionResult<AdminUserDetail>> UpdateUser(int id, UpdateProfileRequest request, CancellationToken ct)
+    public async Task<ActionResult<AdminUserDetail>> UpdateUser(int id, AdminUpdateUserRequest request, CancellationToken ct)
     {
         var failure = await writes.UpdateUserAsync(CallerId, CurrentSessionId, id,
             request.DisplayName, request.BirthYear, request.Address, request.PhoneNumber, request.Version, ct);

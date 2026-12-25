@@ -80,6 +80,10 @@ public static class AdminQueryService
     public static async Task<PageResult<AdminUserListItem>> UsersAsync(BlogDbContext db, UserQuery q, CancellationToken ct)
     {
         var search = q.Search is null ? null : SearchKey.From(q.Search);
+        // Điện thoại đã chuẩn hóa 8–15 chữ số, có thể có '+' đầu; chuẩn hóa lại bằng SearchKey
+        // để tìm được cả khi người dùng nhập có khoảng trắng/dấu.
+        var phoneDigits = q.Search is null ? null : new string(q.Search.Where(char.IsAsciiDigit).ToArray());
+        var phoneSearch = phoneDigits is { Length: > 0 } ? SearchKey.From(phoneDigits) : null;
         var baseRows = db.Users.AsNoTracking()
             .Where(u => u.DeletedAt == null)
             .Where(u => q.Role == null || db.Roles.Any(r => r.Id == u.RoleId && r.Code == q.Role))
@@ -88,6 +92,8 @@ public static class AdminQueryService
             .Where(u => search == null
                 || u.SearchText.Contains(search)
                 || (u.PhoneNumber != null && u.PhoneNumber.ToUpper().Contains(search))
+                || (u.PhoneNumber != null && phoneSearch != null
+                    && u.PhoneNumber.Replace("+", "").Replace(" ", "").Replace("-", "").Replace(".", "").ToUpper().Contains(phoneSearch))
                 || u.Email.ToUpper().Contains(search))
             .Select(u => new
             {

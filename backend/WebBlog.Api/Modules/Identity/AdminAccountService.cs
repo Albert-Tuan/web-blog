@@ -65,6 +65,11 @@ public sealed class AdminAccountService(WriteTransaction writes, TimeProvider ti
 
             if (target.RoleCode == roleCode) return AdminOperationResult.Ok(changed: false, target.User.Version);
 
+            // I3/I4: chỉ nâng quyền User đang hoạt động và đã xác minh email.
+            // Hạ quyền hoặc đổi role tài khoản khóa/chưa xác nhận vẫn cho phép (không mở quyền).
+            if (roleCode == "Admin" && (!target.User.IsActive || !target.User.EmailConfirmed || target.User.DeletedAt is not null))
+                return AdminOperationResult.Fail(AdminOperationError.Forbidden);
+
             var effectiveAfter = IsEffectiveAdmin(roleCode, target.User.IsActive, target.User.EmailConfirmed, target.User.DeletedAt);
             if (!effectiveAfter && await IsLastEffectiveAdminAsync(db, target.User.Id, ct))
                 return AdminOperationResult.Fail(AdminOperationError.LastAdmin);

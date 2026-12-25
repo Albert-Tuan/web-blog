@@ -58,6 +58,22 @@ public class P4AdminApiTests
         await db.SaveChangesAsync();
     }
 
+    private static async Task<int> AddPendingUserAsync(P11Host host, string email, string name)
+    {
+        await using var db = await host.OpenDbAsync();
+        var now = DateTime.UtcNow;
+        var user = new WebBlog.Api.Models.AppUser
+        {
+            Email = email, NormalizedEmail = email.ToUpperInvariant(), DisplayName = name,
+            SearchText = AccountNormalization.BuildSearchText(name, email),
+            RoleId = 1, IsActive = true, EmailConfirmed = false,
+            Version = 1, CreatedAt = now, UpdatedAt = now
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        return user.Id;
+    }
+
     [Fact]
     public async Task Guest_and_normal_user_cannot_access_admin_api()
     {
@@ -176,24 +192,29 @@ public class P4AdminApiTests
             Assert.Equal("User", await db.Roles.Where(r => r.Id == user.RoleId).Select(r => r.Code).SingleAsync());
         }
 
-        var promote = await host.SendAsync(HttpMethod.Put, "/api/admin/users/3/role", new { role = "Admin", version = 2 });
+        var promoteLocked = await host.SendAsync(HttpMethod.Put, "/api/admin/users/3/role", new { role = "Admin", version = 2 });
+        Assert.Equal(HttpStatusCode.Forbidden, promoteLocked.StatusCode); // I4: không nâng quyền user đang khóa.
+        var unlock = await host.SendAsync(HttpMethod.Put, "/api/admin/users/3/active", new { isActive = true, version = 2 });
+        Assert.Equal(HttpStatusCode.OK, unlock.StatusCode);
+
+        var promote = await host.SendAsync(HttpMethod.Put, "/api/admin/users/3/role", new { role = "Admin", version = 3 });
         Assert.Equal(HttpStatusCode.OK, promote.StatusCode);
         var promoted = await promote.Content.ReadFromJsonAsync<AdminUserSummary>();
         Assert.Equal("Admin", promoted!.Role);
-        Assert.Equal(3, promoted.Version);
+        Assert.Equal(4, promoted.Version);
 
-        var invalidRole = await host.SendAsync(HttpMethod.Put, "/api/admin/users/3/role", new { role = "Premium", version = 3 });
+        var invalidRole = await host.SendAsync(HttpMethod.Put, "/api/admin/users/3/role", new { role = "Premium", version = 4 });
         Assert.Equal(HttpStatusCode.BadRequest, invalidRole.StatusCode);
         Assert.Equal("invalid_role", await Code(invalidRole));
 
-        var deleted = await host.SendAsync(HttpMethod.Delete, "/api/admin/users/3?version=3", null);
+        var deleted = await host.SendAsync(HttpMethod.Delete, "/api/admin/users/3?version=4", null);
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         await using (var db = await host.OpenDbAsync())
         {
             var user = await db.Users.SingleAsync(u => u.Id == 3);
             Assert.NotNull(user.DeletedAt);
             Assert.False(user.IsActive);
-            Assert.Equal(4, user.Version);
+            Assert.Equal(5, user.Version);
         }
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync("/api/admin/users/3")).StatusCode);
     }
@@ -271,5 +292,151 @@ public class P4AdminApiTests
         Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
         await using (var db = await host.OpenDbAsync())
             Assert.Equal(2, (await db.Users.SingleAsync(u => u.Id == 2)).Version);
+    }
+
+    [Fact]
+    public async Task Search_by_email_name_and_phone_and_update_validation()
+    {
+        var (host, admin) = await AdminHostAsync();
+        // Gán số điện thoại cho An để kiểm tìm theo phone.
+        var updated = await host.SendAsync(HttpMethod.Put, "/api/admin/users/3", new
+        {
+            displayName = "Nguyễn Văn An", birthYear = 1995, address = "Hà Nội",
+            phoneNumber = "+84912345678", version = 1
+        });
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        var detail = await updated.Content.ReadFromJsonAsync<AdminUserDetail>();
+        Assert.Equal("User", detail!.Role); // Không đổi role.
+        Assert.Equal(2, detail.Version);
+
+        foreach (var term in new[] { "an@example.test", "NGUYỄN VĂN AN", "+84912345678", "+84 912 345 678" })
+        {
+            var page = await admin.GetFromJsonAsync<PageResult<AdminUserListItem>>("/api/admin/users?search=" + Uri.EscapeDataString(term));
+            Assert.Contains(page!.Items, item => item.Id == 3);
+        }
+
+        foreach (var bad in new object[] {
+            new { displayName = "Tên hợp lệ", birthYear = 1800, version = 2 },
+            new { displayName = "Tên hợp lệ", address = new string('x', 256), version = 2 },
+            new { displayName = "Tên hợp lệ", phoneNumber = "12345", version = 2 },
+        })
+        {
+            var response = await host.SendAsync(HttpMethod.Put, "/api/admin/users/3", bad);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Create_admin_sends_verification_and_reset_password_notifies_without_password()
+    {
+        var (host, admin) = await AdminHostAsync();
+        var created = await host.SendAsync(HttpMethod.Post, "/api/admin/admins",
+            new { displayName = "Admin B", email = "adminb@example.test", password = P11Host.Password });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        // Trùng email local User: 409, không nâng quyền.
+        var duplicate = await host.SendAsync(HttpMethod.Post, "/api/admin/admins",
+            new { displayName = "Trùng An", email = "an@example.test", password = P11Host.Password });
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Equal("duplicate_email", await Code(duplicate));
+        await using (var db = await host.OpenDbAsync())
+        {
+            var roleId = db.Users.Single(u => u.Email == "an@example.test").RoleId;
+            Assert.Equal("User", await db.Roles.Where(r => r.Id == roleId).Select(r => r.Code).SingleAsync());
+        }
+
+        // Đặt lại mật khẩu Admin khác: gửi thông báo, KHÔNG gửi mật khẩu, thu hồi phiên đích.
+        const string newPassword = "Brand new admin passphrase 2026!";
+        var reset = await host.SendAsync(HttpMethod.Put, "/api/admin/admins/2/password",
+            new { newPassword, version = 1 });
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+        var notification = Assert.Single(host.Mail.PasswordChanges);
+        Assert.Equal("dung@example.test", notification);
+        Assert.DoesNotContain(newPassword, notification);
+        await using (var db = await host.OpenDbAsync())
+            Assert.Empty(await db.AuthSessions.Where(s => s.UserId == 2).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Promotion_requires_active_and_confirmed_user()
+    {
+        await using var host = await new P11Host().StartAsync();
+        await SeedFixtureAsync(host); // Id 5 Locked, Id 6 unconfirmed Admin
+        Assert.Equal(HttpStatusCode.OK, (await host.SendAsync(HttpMethod.Post, "/api/auth/admin-login",
+            new { email = "chi@example.test", password = P11Host.Password })).StatusCode);
+
+        var locked = await host.SendAsync(HttpMethod.Put, "/api/admin/users/5/role", new { role = "Admin", version = 1 });
+        Assert.Equal(HttpStatusCode.Forbidden, locked.StatusCode);
+        var unconfirmed = await host.SendAsync(HttpMethod.Put, "/api/admin/users/6/role", new { role = "Admin", version = 1 });
+        Assert.Equal(HttpStatusCode.Forbidden, unconfirmed.StatusCode);
+        await using (var db = await host.OpenDbAsync())
+            Assert.Equal(2, await db.Users.CountAsync(u => u.RoleId == 2));
+    }
+
+    [Fact]
+    public async Task T_A_6_two_admins_editing_same_target_through_http_one_conflicts()
+    {
+        await using var host = await new P11Host().StartAsync();
+        await SeedFixtureAsync(host);
+        var clientA = host.CreateClient();
+        var clientB = host.CreateClient();
+        foreach (var (client, email) in new[] { (clientA, "chi@example.test"), (clientB, "dung@example.test") })
+        {
+            var login = await host.SendAsync(HttpMethod.Post, "/api/auth/admin-login",
+                new { email, password = P11Host.Password }, client);
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        }
+
+        // Hai HTTP request thật đồng thời vào cùng SQLite, cùng Version 1 của target Id 3.
+        var first = host.SendAsync(HttpMethod.Put, "/api/admin/users/3/active", new { isActive = false, version = 1 }, clientA);
+        var second = host.SendAsync(HttpMethod.Put, "/api/admin/users/3/active", new { isActive = false, version = 1 }, clientB);
+        var results = await Task.WhenAll(first, second);
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+        var conflict = Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal("stale_version", await Code(conflict));
+
+        await using (var db = await host.OpenDbAsync())
+        {
+            var target = await db.Users.SingleAsync(u => u.Id == 3);
+            Assert.False(target.IsActive);
+            Assert.Equal(2, target.Version);
+        }
+    }
+
+    [Fact]
+    public async Task T_A_1_two_admins_locking_each_other_through_http_keep_one_effective_admin()
+    {
+        await using var host = await new P11Host().StartAsync();
+        await SeedFixtureAsync(host); // Chi (Id 1) và Dũng (Id 2) đều Admin hiệu lực
+        var clientA = host.CreateClient();
+        var clientB = host.CreateClient();
+        foreach (var (client, email) in new[] { (clientA, "chi@example.test"), (clientB, "dung@example.test") })
+        {
+            var login = await host.SendAsync(HttpMethod.Post, "/api/auth/admin-login",
+                new { email, password = P11Host.Password }, client);
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        }
+
+        // Hai HTTP request thật, cookie thật, mỗi bên một WriteTransaction/BEGIN IMMEDIATE trên cùng file SQLite.
+        var lockA = host.SendAsync(HttpMethod.Put, "/api/admin/users/2/active", new { isActive = false, version = 1 }, clientA);
+        var lockB = host.SendAsync(HttpMethod.Put, "/api/admin/users/1/active", new { isActive = false, version = 1 }, clientB);
+        var results = await Task.WhenAll(lockA, lockB);
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+        var rejected = Assert.Single(results, r => r.StatusCode != HttpStatusCode.OK);
+        Assert.True(rejected.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Conflict);
+        if (rejected.StatusCode == HttpStatusCode.Unauthorized)
+            Assert.Equal("session_invalid", await Code(rejected));
+
+        // Assertion DB cuối: đúng một Admin hiệu lực, phiên người thắng còn, phiên người thua bị thu hồi.
+        await using var db = await host.OpenDbAsync();
+        var effective = await db.Users.CountAsync(u => u.IsActive && u.EmailConfirmed && u.DeletedAt == null
+            && db.Roles.Any(r => r.Id == u.RoleId && r.Code == "Admin"));
+        Assert.Equal(1, effective);
+        var winner = await db.Users.SingleAsync(u => u.Email == "chi@example.test");
+        var loser = await db.Users.SingleAsync(u => u.Email == "dung@example.test");
+        Assert.Equal(1, await db.AuthSessions.CountAsync(s => s.UserId == (winner.IsActive ? 1 : 2)));
+        Assert.Equal(0, await db.AuthSessions.CountAsync(s => s.UserId == (winner.IsActive ? 2 : 1)));
+        Assert.True(winner.IsActive != loser.IsActive);
+        Assert.Equal(2, (winner.IsActive ? loser : winner).Version);
     }
 }

@@ -59,3 +59,34 @@ public sealed class ResetAdminPasswordRequest : IValidatableObject
             yield return new ValidationResult("Mật khẩu mới phải có ít nhất 12 ký tự.", [nameof(NewPassword)]);
     }
 }
+
+/// <summary>Cập nhật hồ sơ trong quản trị (I3/I4): không chứa role, email hay trạng thái.</summary>
+public sealed class AdminUpdateUserRequest : IValidatableObject
+{
+    [Required(ErrorMessage = "Vui lòng nhập tên hiển thị."), StringLength(80, MinimumLength = 2,
+        ErrorMessage = "Tên hiển thị phải có 2–80 ký tự.")]
+    public string DisplayName { get; set; } = "";
+
+    public int? BirthYear { get; set; }
+    public string? Address { get; set; }
+    public string? PhoneNumber { get; set; }
+
+    [Range(1, int.MaxValue)]
+    public int Version { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        var currentYear = TimeProvider.System.GetUtcNow().UtcDateTime.Year;
+        if (BirthYear < 1900 || BirthYear > currentYear)
+            yield return new ValidationResult($"Năm sinh phải từ 1900 đến {currentYear}.", [nameof(BirthYear)]);
+        if (Address is { Length: > 255 })
+            yield return new ValidationResult("Địa chỉ tối đa 255 ký tự.", [nameof(Address)]);
+        var phone = PhoneNumber?.Trim();
+        if (!string.IsNullOrEmpty(phone))
+        {
+            var digits = phone.StartsWith('+') ? phone[1..] : phone;
+            if (digits.Length is < 8 or > 15 || !digits.All(char.IsAsciiDigit))
+                yield return new ValidationResult("Số điện thoại phải có 8–15 chữ số (có thể bắt đầu bằng +).", [nameof(PhoneNumber)]);
+        }
+    }
+}
