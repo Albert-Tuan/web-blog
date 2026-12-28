@@ -1,13 +1,15 @@
+// Năm hiện tại tính một lần ở phạm vi module, không gọi Date trong lúc render.
+const currentYear = new Date().getFullYear();
+
 function Footer() {
-  const currentYear = new Date().getFullYear();
-  
+
   return (
     <footer className="footer">
       <div className="container">
-        <p className="footer-logo">📔 Nhật Ký Lập Trình</p>
-        <p>Một hành trình tự học, chia sẻ và phát triển</p>
+        <p className="footer-logo">📔 DevDiary</p>
+        <p>Nhật ký học lập trình, chia sẻ và phát triển cùng nhau</p>
         <p>
-          Made with 💚 by <a href="https://github.com/Albert-Tuan" target="_blank" rel="noopener noreferrer">Albert-Tuan</a>
+          Made by <a href="https://github.com/Albert-Tuan" target="_blank" rel="noopener noreferrer">DevDiary team</a>
         </p>
         <p className="footer-copyright">
           &copy; {currentYear} - All rights reserved

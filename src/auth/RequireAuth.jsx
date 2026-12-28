@@ -2,8 +2,10 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext';
 import ApiStatus from '../components/ApiStatus';
 
-export default function RequireAuth({ children }) {
-  const { status, error, refresh, isAuthenticated } = useAuth();
+// admin=true: chỉ cho qua khi người dùng đã xác thực có role Admin.
+// Thiếu quyền thì hiện 403 tại chỗ, không lặp vòng chuyển trang về login.
+export default function RequireAuth({ children, admin = false }) {
+  const { status, error, refresh, isAuthenticated, user } = useAuth();
   const location = useLocation();
   if (status === 'loading' || status === 'error') return (
     <main className="main-content"><div className="container">
@@ -11,5 +13,13 @@ export default function RequireAuth({ children }) {
     </div></main>
   );
   if (!isAuthenticated) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  if (admin && user?.role !== 'Admin') return (
+    <main className="main-content"><div className="container">
+      <div role="alert" className="api-error">
+        <h1>403 – Không có quyền</h1>
+        <p>Tài khoản của bạn không có quyền quản trị.</p>
+      </div>
+    </div></main>
+  );
   return children;
 }

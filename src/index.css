@@ -104,6 +104,20 @@
   /* Layout */
   --container-max: 1120px;
   --article-max: 720px;
+
+  /* DevDiary Spec v1.2 tokens (hợp đồng frontend) */
+  --dd-bg: #F8F5EE;
+  --dd-surface: #FFFDF8;
+  --dd-text: #292923;
+  --dd-primary: #315C4A;
+  --dd-gold: #D4A437;
+  --dd-danger: #B94B48;
+  --dd-space-1: 8px;
+  --dd-space-2: 16px;
+  --dd-space-3: 24px;
+  --dd-space-4: 32px;
+  --dd-content-max: 1160px;
+  --dd-read-max: 760px;
 }
 
 /* ================================================
@@ -965,3 +979,100 @@ a:hover {
   .auth-nav { width: 100%; justify-content: center; font-size: .9rem; }
   .auth-card { padding: 1.25rem; }
 }
+
+/* ================================================
+   DevDiary Spec v1.2 · shared UI, layout và responsive
+   Khoảng cách 8/16/24/32 · nội dung tối đa 1160px · trang đọc 760px
+   ================================================ */
+.dd-layout { min-height: 100vh; display: flex; flex-direction: column; }
+.dd-layout > main, .dd-layout > .main-content { flex: 1 0 auto; }
+.dd-layout .container { max-width: var(--dd-content-max); }
+
+.dd-badge {
+  font-family: var(--font-label); font-size: .7rem; font-weight: 700;
+  letter-spacing: .05em; text-transform: uppercase;
+  background: var(--dd-gold); color: #2b2200;
+  padding: 2px 8px; border-radius: var(--radius-full);
+}
+.dd-link-strong { font-weight: 700; }
+.dd-link-button {
+  background: none; border: 0; padding: 0; cursor: pointer;
+  font: inherit; color: var(--primary); border-bottom: 1px dashed var(--outline);
+}
+.dd-link-button:hover { color: var(--tertiary); border-bottom-style: solid; }
+
+/* Toolbar danh sách */
+.dd-toolbar {
+  display: flex; flex-wrap: wrap; gap: var(--dd-space-2);
+  align-items: flex-end; padding: var(--dd-space-3);
+  background: var(--dd-surface); border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-lg); margin-bottom: var(--dd-space-3);
+}
+.dd-field { display: flex; flex-direction: column; gap: var(--dd-space-1); min-width: 160px; }
+.dd-field > span { font-family: var(--font-label); font-size: .75rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.dd-field-search { flex: 1 1 240px; }
+.dd-field input, .dd-field select {
+  padding: var(--dd-space-1) var(--dd-space-2); font: inherit;
+  color: var(--on-surface); background: var(--surface);
+  border: 1px solid var(--outline-variant); border-radius: var(--radius);
+}
+.dd-field input:focus, .dd-field select:focus { outline: 2px solid var(--dd-primary); outline-offset: 1px; }
+
+/* Nút chung */
+.dd-btn {
+  cursor: pointer; font: inherit; padding: var(--dd-space-1) var(--dd-space-2);
+  border-radius: var(--radius); border: 1px solid var(--outline-variant);
+  background: var(--surface);
+}
+.dd-btn:disabled { opacity: .6; cursor: not-allowed; }
+.dd-btn-ghost { background: transparent; }
+.dd-btn-danger { background: var(--dd-danger); color: #fff; border-color: var(--dd-danger); }
+.dd-btn:focus-visible { outline: 2px solid var(--dd-primary); outline-offset: 2px; }
+
+/* Phân trang */
+.dd-pagination, .dd-pagination-summary {
+  display: flex; align-items: center; justify-content: center;
+  gap: var(--dd-space-2); margin: var(--dd-space-3) 0;
+  font-family: var(--font-label); font-size: .85rem;
+}
+
+/* Trạng thái async */
+.dd-state { padding: var(--dd-space-3); text-align: center; }
+.dd-state-error { border: 1px solid var(--dd-danger); border-radius: var(--radius); color: var(--dd-danger); }
+
+/* Hộp thoại xác nhận */
+.dd-dialog-backdrop {
+  position: fixed; inset: 0; z-index: 200;
+  background: rgba(41, 41, 35, .45);
+  display: flex; align-items: center; justify-content: center;
+  padding: var(--dd-space-2);
+}
+.dd-dialog {
+  background: var(--dd-surface); color: var(--dd-text);
+  border-radius: var(--radius-lg); padding: var(--dd-space-4);
+  max-width: 480px; width: 100%; box-shadow: var(--shadow-layer-2);
+}
+.dd-dialog h2 { font-size: 1.25rem; margin-bottom: var(--dd-space-2); }
+.dd-dialog-actions {
+  display: flex; justify-content: flex-end; gap: var(--dd-space-2);
+  margin-top: var(--dd-space-3);
+}
+
+/* Admin layout */
+.dd-admin-banner {
+  display: inline-block; margin-bottom: var(--dd-space-3);
+  padding: 2px 8px; border: 1px dashed var(--dd-primary); border-radius: var(--radius);
+  color: var(--dd-primary);
+}
+.dd-layout-admin .navbar { background: var(--dd-primary); }
+
+/* Responsive: dưới 768px thu menu, toolbar xuống dòng, bảng có vùng cuộn riêng */
+@media (max-width: 768px) {
+  .dd-toolbar { flex-direction: column; align-items: stretch; }
+  .dd-field, .dd-field-search { min-width: 0; width: 100%; }
+  .dd-table-scroll, .post-table { overflow-x: auto; }
+  .dd-dialog { padding: var(--dd-space-3); }
+}
+
+/* Trang đọc dùng bề rộng 760px */
+.post-detail, .about-content { max-width: var(--dd-read-max); }
