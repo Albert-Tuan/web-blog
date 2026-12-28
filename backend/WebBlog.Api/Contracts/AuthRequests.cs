@@ -93,3 +93,19 @@ public sealed class ChangePasswordRequest : IValidatableObject
             yield return new ValidationResult("Mật khẩu mới phải có ít nhất 12 ký tự.", [nameof(NewPassword)]);
     }
 }
+
+/// <summary>Đặt mật khẩu lần đầu cho tài khoản Google-only sau proof xác minh Google (Spec I4.5).</summary>
+public sealed class SetupPasswordRequest : IValidatableObject
+{
+    [Required(ErrorMessage = "Mã xác minh Google là bắt buộc."), StringLength(128)]
+    public string Proof { get; set; } = "";
+
+    [Required(ErrorMessage = "Vui lòng nhập mật khẩu mới."), StringLength(128)]
+    public string NewPassword { get; set; } = "";
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (NewPassword is not null && NewPassword.Length < 12)
+            yield return new ValidationResult("Mật khẩu mới phải có ít nhất 12 ký tự.", [nameof(NewPassword)]);
+    }
+}

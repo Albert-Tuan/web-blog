@@ -36,15 +36,16 @@ public sealed class SessionValidator(BlogDbContext db, TimeProvider time)
             : displayName;
 
     /// <summary>Quy tắc dựng principal duy nhất, dùng cả khi cấp phiên lẫn khi xác minh request sau.</summary>
-    public static ClaimsPrincipal BuildPrincipal(SessionIdentity identity)
+    public static ClaimsPrincipal BuildPrincipal(SessionIdentity identity, bool reauthenticated = false)
     {
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, identity.UserId.ToString()),
-            new(ClaimTypes.Name, identity.PublicName),
+            new(ClaimTypes.Name, identity.PublicName ?? ""),
             new("session_id", identity.SessionId)
         };
         if (identity.RoleCode is not null) claims.Add(new Claim(ClaimTypes.Role, identity.RoleCode));
+        if (reauthenticated) claims.Add(new Claim("reauth", "password"));
         return new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
     }
 

@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Authentication.OAuth;
+using Microsoft.AspNetCore.Authentication.OAuth.Claims;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Configuration;
 using WebBlog.Api.Shared;
@@ -12,6 +15,8 @@ namespace WebBlog.Api.Modules.Identity;
 public static class IdentityModule
 {
     public const string AdminOnlyPolicy = "AdminOnly";
+    public const string TemporaryCookieScheme = "WebBlog.External";
+    public const string GoogleScheme = "WebBlog.Google";
 
     public static void Add(WebApplicationBuilder builder)
     {
@@ -34,11 +39,69 @@ public static class IdentityModule
         services.AddScoped<WriteTransaction>();
         services.AddScoped<AdminAccountService>();
         services.AddScoped<AdminWrites>();
+        services.AddScoped<GoogleAccountService>();
+        services.AddDataProtection().SetApplicationName("WebBlog");
+        services.AddDistributedMemoryCache();
+        services.AddSession(options =>
+        {
+            options.IdleTimeout = TimeSpan.FromMinutes(10);
+            options.Cookie.Name = "WebBlog.Proof";
+            options.Cookie.HttpOnly = true;
+            options.Cookie.SameSite = SameSiteMode.Lax;
+            options.Cookie.IsEssential = true;
+        });
         services.AddScoped<IIdentityStats, IdentityStats>();
         services.AddScoped<IAuthorizationHandler, AdminAuthorizationHandler>();
         services.AddAuthorization(options => options.AddPolicy(AdminOnlyPolicy, policy =>
             policy.RequireAuthenticatedUser().AddRequirements(new AdminRequirement())));
     }
+
+    public static void AddGoogle(WebApplicationBuilder builder)
+    {
+        var section = builder.Configuration.GetSection(GoogleAuthOptions.SectionName);
+        builder.Services.Configure<GoogleAuthOptions>(section);
+        // Luôn resolve từ IOptions ở runtime để cấu hình do host/test bổ sung (UseSetting, env)
+        // được áp dụng cho cả handler lẫn controller /api/auth/google/config.
+        builder.Services.AddSingleton(sp => sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GoogleAuthOptions>>().Value);
+        var events = new GoogleProofEvents();
+        builder.Services.AddAuthentication().AddGoogle(GoogleScheme, options =>
+        {
+            // Khi chưa cấu hình Google: không để OAuthOptions.Validate lỗi 500,
+            // mọi nỗ lực đăng nhập Google trả 503 google_unconfigured rõ ràng.
+            options.SignInScheme = TemporaryCookieScheme;
+            options.CallbackPath = "/signin-google";
+            options.Events = events;
+            options.Scope.Clear();
+            options.Scope.Add("openid");
+            options.Scope.Add("profile");
+            options.Scope.Add("email");
+            options.ClaimActions.Add(new JsonKeyClaimAction("email_verified", "boolean", "email_verified"));
+        });
+        builder.Services.AddOptions<Microsoft.AspNetCore.Authentication.Google.GoogleOptions>(GoogleScheme)
+            .Configure<Microsoft.Extensions.Options.IOptions<GoogleAuthOptions>, IWebHostEnvironment, IConfiguration>(
+                (options, googleAccessor, environment, configuration) =>
+                {
+                    var google = configuration.GetSection(GoogleAuthOptions.SectionName).Get<GoogleAuthOptions>()
+                        ?? googleAccessor.Value;
+                    options.ClientId = string.IsNullOrWhiteSpace(google.ClientId) ? "unconfigured" : google.ClientId;
+                    options.ClientSecret = string.IsNullOrWhiteSpace(google.ClientSecret) ? "unconfigured" : google.ClientSecret;
+                    // Testing với GoogleAuth:TestAuthority cho phép host test trỏ handler tới OAuth provider giả lập
+                    // (không tạo endpoint giả trong production).
+                    if (environment.IsEnvironment("Testing"))
+                    {
+                        var authority = configuration["GoogleAuth__TestAuthority"] ?? configuration["GoogleAuth:TestAuthority"];
+                        if (!string.IsNullOrWhiteSpace(authority))
+                        {
+                            options.AuthorizationEndpoint = authority.TrimEnd('/') + "/authorize";
+                            options.TokenEndpoint = authority.TrimEnd('/') + "/token";
+                            options.UserInformationEndpoint = authority.TrimEnd('/') + "/userinfo";
+                        }
+                    }
+                });
+    }
+
+    public static bool GoogleConfigured(GoogleAuthOptions options) =>
+        GoogleAuthConfiguration.IsConfigured(options);
 
     public static void Map(WebApplication app)
     {

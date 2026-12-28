@@ -24,7 +24,8 @@ public class SessionCookieEvents(SessionValidator validator) : CookieAuthenticat
         if (identity is not null)
         {
             // Principal dựng lại từ dữ liệu DB hiện hành (tên, role). Không gia hạn ticket hay hạn phiên.
-            context.ReplacePrincipal(SessionValidator.BuildPrincipal(identity));
+            context.ReplacePrincipal(SessionValidator.BuildPrincipal(identity,
+                context.Principal?.FindFirstValue("reauth") == "password"));
             context.ShouldRenew = false;
             return;
         }

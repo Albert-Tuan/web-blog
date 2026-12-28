@@ -126,6 +126,11 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
         if (roleCode is not ("Admin" or "User")) return InvalidCredentials();
         if (adminOnly && roleCode != "Admin") return CodeProblem(403, "admin_required", "Tài khoản không có quyền quản trị.");
 
+        var authProperties = new AuthenticationProperties
+        {
+            IsPersistent = true, ExpiresUtc = null, AllowRefresh = false
+        };
+        authProperties.Items["reauth"] = "password";
         var rehashed = verification == PasswordVerificationResult.SuccessRehashNeeded
             ? hasher.HashPassword(user, request.Password) : null;
         var session = await sessions.StartAsync(user.Id, CurrentSessionId, ct, async () =>
@@ -136,7 +141,7 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
         });
         if (session is null) return InvalidCredentials();
 
-        await SignInAsync(user, roleCode, session);
+        await SignInAsync(user, roleCode, session, authProperties);
         return Ok(UserResponse.From(user, roleCode));
     }
 
@@ -260,16 +265,19 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
             Status = status, Title = title, Extensions = { ["code"] = code }
         }) { StatusCode = status };
 
-    private async Task SignInAsync(AppUser user, string? roleCode, AuthSession session)
+    private async Task SignInAsync(AppUser user, string? roleCode, AuthSession session,
+        AuthenticationProperties? properties = null)
     {
         // Admin claim chỉ khi đã xác nhận email (P2 đã chặn chưa xác nhận ở login).
         var principal = SessionValidator.BuildPrincipal(new SessionIdentity(user.Id,
             SessionValidator.PublicName(user.Id, user.DisplayName),
-            SessionValidator.ResolvedRole(roleCode, user.EmailConfirmed), session.Id));
-        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
-            principal, new AuthenticationProperties
-            {
-                IsPersistent = true, ExpiresUtc = new DateTimeOffset(session.ExpiresAt), AllowRefresh = false
-            });
+            SessionValidator.ResolvedRole(roleCode, user.EmailConfirmed), session.Id),
+            properties?.Items.Remove("reauth") == true);
+        properties ??= new AuthenticationProperties
+        {
+            IsPersistent = true, ExpiresUtc = new DateTimeOffset(session.ExpiresAt), AllowRefresh = false
+        };
+        properties.ExpiresUtc ??= new DateTimeOffset(session.ExpiresAt);
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, properties);
     }
 }

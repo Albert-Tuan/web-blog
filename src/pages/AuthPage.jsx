@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { apiError } from '../api/client';
@@ -18,6 +18,22 @@ export default function AuthPage({ mode }) {
   const [error, setError] = useState('');
   const [pendingEmail, setPendingEmail] = useState('');
   const [resendMessage, setResendMessage] = useState('');
+  const [googleEnabled, setGoogleEnabled] = useState(null);
+  const [googleMessage, setGoogleMessage] = useState('');
+
+  useEffect(() => {
+    if (registering || pendingEmail) return;
+    let active = true;
+    authApi.googleConfig().then(data => { if (active) setGoogleEnabled(Boolean(data.enabled)); })
+      .catch(() => { if (active) setGoogleEnabled(false); });
+    return () => { active = false; };
+  }, [registering, pendingEmail]);
+
+  function startGoogle() {
+    setGoogleMessage('');
+    const destinationParam = destination !== '/account' ? `&returnUrl=${encodeURIComponent(destination)}` : '';
+    window.location.assign(authApi.googleStartUrl(admin ? 'admin' : 'site') + destinationParam);
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -88,6 +104,18 @@ export default function AuthPage({ mode }) {
             </fieldset>
             {error && <p role="alert" className="api-error">{error}</p>}
           </form>
+          {!registering && <div className="dd-google-box">
+            <h2>Tiếp tục với Google</h2>
+            {googleEnabled === false
+              ? <p className="dd-google-status">Google Login chưa được cấu hình trên máy chủ này. Vui lòng đăng nhập bằng mật khẩu.</p>
+              : <div className="dd-google-actions">
+                  <button type="button" disabled={busy || googleEnabled === null || status === 'loading'} onClick={startGoogle}>
+                    Tiếp tục với Google
+                  </button>
+                  <span className="dd-google-status">Không lưu access token của Google trên trình duyệt.</span>
+                </div>}
+            {googleMessage && <p role="alert" className="api-error">{googleMessage}</p>}
+          </div>}
           <p>{registering ? 'Đã có tài khoản? ' : 'Chưa có tài khoản? '}
             <Link to={registering ? '/login' : '/register'} state={{ from: destination }}>{registering ? 'Đăng nhập' : 'Đăng ký'}</Link>
           </p>

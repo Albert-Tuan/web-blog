@@ -78,6 +78,12 @@ test('Khóa/mở khóa, đổi vai trò và xóa mềm có hộp thoại xác nh
   await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
   await expect(row).toContainText('Đã khóa');
 
+  // Mở khóa trước vì P4 chỉ cho phép nâng quyền Admin với tài khoản đang hoạt động đã xác minh.
+  await row.getByRole('button', { name: 'Mở khóa' }).click();
+  await expect(page.getByRole('dialog')).toContainText('thu hồi');
+  await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
+  await expect(row).toContainText('Hoạt động');
+
   // Đổi vai trò User → Admin.
   await row.getByRole('button', { name: 'Đổi vai trò' }).click();
   await expect(page.getByRole('dialog')).toContainText('thu hồi');

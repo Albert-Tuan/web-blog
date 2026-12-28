@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,13 +36,16 @@ internal sealed class P11Host : IAsyncDisposable
     }
 
     public FakeMailSender Mail { get; } = new();
+    public Action<IWebHostBuilder>? ConfigureHost { get; set; }
+    public Dictionary<string, string?> Settings { get; } = new();
     public bool FailMail { get; set; }
 
     public const string Password = "My long test passphrase 2026!";
 
     private readonly string database = Path.Combine(Path.GetTempPath(), $"p11-api-{Guid.NewGuid():N}.db");
+    public string DatabasePath => database;
 
-    public WebApplicationFactory<Program> Factory { get; private set; } = null!;
+    public WebApplicationFactory<Program> Factory { get; set; } = null!;
     public HttpClient Client { get; private set; } = null!;
 
     public async Task<P11Host> StartAsync(bool failMail = false)
@@ -50,6 +54,7 @@ internal sealed class P11Host : IAsyncDisposable
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
+            builder.UseSetting("Logging:LogLevel:Microsoft.AspNetCore", "Information");
             builder.UseContentRoot(IdentityHost.ApiContentRoot);
             builder.UseSetting("ConnectionStrings:BlogDatabase", $"Data Source={database};Pooling=False");
             builder.ConfigureServices(services =>
@@ -57,6 +62,8 @@ internal sealed class P11Host : IAsyncDisposable
                 services.Remove(services.Single(d => d.ServiceType == typeof(IMailSender)));
                 services.AddSingleton<IMailSender>(Mail);
             });
+            foreach (var pair in Settings) builder.UseSetting(pair.Key, pair.Value);
+            ConfigureHost?.Invoke(builder);
         });
         await using (var scope = Factory.Services.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<BlogDbContext>().Database.EnsureCreatedAsync();
