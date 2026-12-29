@@ -1,6 +1,7 @@
 // Thanh công cụ danh sách dùng chung: ô tìm, các bộ lọc và sắp xếp.
 // query: object giá trị hiện tại trên URL · onChange(patch): object các trường đổi.
-// filters: [{ key, label, options: [{ value, label }] }] · sorts: [{ value, label }].
+// filters: [{ key, label, options?: [{ value, label }], type?: 'date'|'number'|'text', placeholder? }]
+// sorts: [{ value, label }].
 // Chủ trang giữ query trên URL và tự gọi API; component này chỉ phát thay đổi.
 export default function ListToolbar({ query = {}, onChange, filters = [], sorts = [] }) {
   const update = (key, value) => onChange?.({ [key]: value });
@@ -26,16 +27,27 @@ export default function ListToolbar({ query = {}, onChange, filters = [], sorts 
       {filters.map(filter => (
         <label key={filter.key} className="dd-field">
           <span>{filter.label}</span>
-          <select
-            name={filter.key}
-            value={query[filter.key] ?? ''}
-            onChange={event => update(filter.key, event.target.value)}
-          >
-            <option value="">Tất cả</option>
-            {filter.options.map(option => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
+          {Array.isArray(filter.options) ? (
+            <select
+              name={filter.key}
+              value={query[filter.key] ?? ''}
+              onChange={event => update(filter.key, event.target.value)}
+            >
+              <option value="">Tất cả</option>
+              {filter.options.map(option => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          ) : (
+            <input
+              type={filter.type || 'text'}
+              name={filter.key}
+              value={query[filter.key] ?? ''}
+              min={filter.min}
+              placeholder={filter.placeholder || ''}
+              onChange={event => update(filter.key, event.target.value)}
+            />
+          )}
         </label>
       ))}
 

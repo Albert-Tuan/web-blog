@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { routesFor } from '../shared/routes';
@@ -7,6 +8,8 @@ import { routesFor } from '../shared/routes';
 export default function Header() {
   const location = useLocation();
   const { user, isAuthenticated, status, logout } = useAuth();
+  const [menuOpen, setMenuOpen] = useState(false);
+
   const isActive = path => path === '/'
     ? location.pathname === '/'
     : location.pathname === path || location.pathname.startsWith(`${path}/`);
@@ -18,7 +21,7 @@ export default function Header() {
   return (
     <header className="header">
       <div className="container header-content">
-        <Link to="/" className="logo">
+        <Link to="/" className="logo" onClick={() => setMenuOpen(false)}>
           <div className="logo-icon" aria-hidden="true">📔</div>
           <div className="logo-text">
             DevDiary
@@ -45,22 +48,50 @@ export default function Header() {
 
       <nav className="navbar" aria-label="Điều hướng chính">
         <div className="container">
-          <ul className="nav-list">
+          <button
+            type="button"
+            className="dd-nav-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="dd-main-nav"
+            onClick={() => setMenuOpen(open => !open)}
+          >
+            {menuOpen ? '✕ Đóng menu' : '☰ Menu'}
+          </button>
+          <ul id="dd-main-nav" className={`nav-list ${menuOpen ? 'is-open' : ''}`}>
             {mainLinks.map(route => (
               <li key={route.path}>
-                <Link to={route.path} className={isActive(route.path) ? 'active' : ''} aria-current={isActive(route.path) ? 'page' : undefined}>
+                <Link
+                  to={route.path}
+                  className={isActive(route.path) ? 'active' : ''}
+                  aria-current={isActive(route.path) ? 'page' : undefined}
+                  onClick={() => setMenuOpen(false)}
+                >
                   {route.label}
                 </Link>
               </li>
             ))}
             {accountLinks.map(route => (
               <li key={route.path}>
-                <Link to={route.path} className={isActive(route.path) ? 'active' : ''}>{route.label}</Link>
+                <Link
+                  to={route.path}
+                  className={isActive(route.path) ? 'active' : ''}
+                  aria-current={isActive(route.path) ? 'page' : undefined}
+                  onClick={() => setMenuOpen(false)}
+                >
+                  {route.label}
+                </Link>
               </li>
             ))}
             {adminLinks.map(route => (
               <li key={route.path}>
-                <Link to={route.path} className={isActive(route.path) ? 'active' : ''}>⛭ {route.label}</Link>
+                <Link
+                  to={route.path}
+                  className={isActive(route.path) ? 'active' : ''}
+                  aria-current={isActive(route.path) ? 'page' : undefined}
+                  onClick={() => setMenuOpen(false)}
+                >
+                  ⛭ {route.label}
+                </Link>
               </li>
             ))}
           </ul>
