@@ -32,6 +32,10 @@ npm-debug.log*
 coverage/
 test-results/
 
+# Deploy secrets and local data
+deploy/*.env
+backend/WebBlog.Api/App_Data/
+
 # ASP.NET Core / local database
 **/bin/
 **/obj/
