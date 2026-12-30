@@ -31,38 +31,14 @@ public class UpdateContactStatusRequest
     public int Version { get; set; }
 }
 
-/// <summary>Tham số danh sách liên hệ: tìm kiếm, lọc, sắp xếp, phân trang.</summary>
-public class ContactQuery : IValidatableObject
+/// <summary>Tham số danh sách liên hệ, thêm trạng thái và cột sắp xếp riêng.</summary>
+public class ContactQuery : ListQuery
 {
-    [Range(1, 1_000_000, ErrorMessage = "Trang không hợp lệ.")]
-    public int Page { get; set; } = 1;
-
-    [Range(1, 50, ErrorMessage = "Mỗi trang từ 1 đến 50 mục.")]
-    public int PageSize { get; set; } = 10;
-
-    [StringLength(100, ErrorMessage = "Từ khóa tối đa 100 ký tự.")]
-    public string? Search { get; set; }
-
     [AllowedValues(null, ContactStatus.New, ContactStatus.Read, ContactStatus.Resolved, ErrorMessage = "Trạng thái không hợp lệ.")]
     public string? Status { get; set; }
 
-    /// <summary>Ngày theo UTC, tính cả ngày đầu và ngày cuối.</summary>
-    public DateOnly? FromDate { get; set; }
-    public DateOnly? ToDate { get; set; }
-
     [AllowedValues("createdAt", "name", "status", ErrorMessage = "Cột sắp xếp không hợp lệ.")]
     public string SortBy { get; set; } = "createdAt";
-
-    [AllowedValues("asc", "desc", ErrorMessage = "Chiều sắp xếp không hợp lệ.")]
-    public string SortOrder { get; set; } = "desc";
-
-    public IEnumerable<ValidationResult> Validate(ValidationContext context)
-    {
-        if (FromDate > ToDate)
-            yield return new ValidationResult("Từ ngày phải trước hoặc bằng đến ngày.", [nameof(FromDate)]);
-        if (ToDate == DateOnly.MaxValue)
-            yield return new ValidationResult("Đến ngày không hợp lệ.", [nameof(ToDate)]);
-    }
 }
 
 /// <summary>

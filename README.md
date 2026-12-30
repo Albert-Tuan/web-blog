@@ -26,7 +26,7 @@ Blog cá nhân ghi lại hành trình tự học lập trình từ con số 0, k
 - **Styling**: CSS3 (Retro/Vintage style)
 - **Backend**: ASP.NET Core 10 controllers + EF Core 10 + SQLite
 - **HTTP client**: Axios
-- **Deploy**: Frontend có thể host tĩnh; backend cần host ASP.NET Core riêng
+- **Deploy**: Docker Compose, xem [docs/release/README.md](docs/release/README.md)
 
 ## Chạy full-stack (React + ASP.NET Core + EF Core)
 
@@ -49,7 +49,7 @@ cp .env.example .env
 npm run dev
 ```
 
-> Bảng `Contacts` của chức năng Liên hệ chưa có migration (sinh ở bước S5), nên lệnh `dotnet ef database update` ở trên tạm thời báo lỗi. Cách chạy thử hiện nay: [docs/services/README.md](docs/services/README.md#chạy-thử-s1-trên-máy).
+> Các bảng Liên hệ, Premium và thanh toán chưa có migration (sinh ở bước S5), nên lệnh `dotnet ef database update` ở trên tạm thời báo lỗi. Cách chạy thử hiện nay: [docs/services/README.md](docs/services/README.md#chạy-thử-s1-trên-máy).
 
 Mở http://localhost:5173/blog. API: http://localhost:5080/api/posts.
 Đăng ký tại `/register`, đăng nhập tại `/login`, xem tài khoản/đăng xuất tại `/account`.
@@ -89,6 +89,11 @@ src/
 | `/blog/:id/edit` | Sửa bài viết (PUT) |
 | `/tags` | Trang danh sách tags |
 | `/contact` | Gửi liên hệ, lưu vào database |
+| `/premium` | Gói Premium, mua qua VNPAY |
+| `/payment/result` | Kết quả thanh toán |
+| `/account/payments` | Hạn Premium và lịch sử giao dịch |
+| `/admin` | Tổng quan quản trị |
+| `/admin/payments` | Admin đối chiếu giao dịch |
 | `/admin/contacts` | Admin xem và xử lý liên hệ |
 | `/register` | Đăng ký và đăng nhập tự động |
 | `/login` | Đăng nhập |

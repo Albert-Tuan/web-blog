@@ -1,56 +1,26 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using WebBlog.Api.Data;
-using WebBlog.Api.Models;
-using WebBlog.Api.Modules.Identity.Models;
 using WebBlog.Api.Modules.Services;
 using WebBlog.Api.Shared;
+using static Services.Tests.ApiHost;
 
 namespace Services.Tests;
 
 /// <summary>S1: API liên hệ chạy trên Program thật (cookie, CSRF, policy Admin thật) và SQLite tạm.</summary>
 public sealed class ContactsTests : IAsyncLifetime
 {
-    private const string Password = "Mat-khau-test-123";
-    private readonly string database = Path.Combine(Path.GetTempPath(), $"contacts-{Guid.NewGuid():N}.db");
-    private WebApplicationFactory<Program> factory = null!;
+    private readonly ApiHost host = new();
     private HttpClient guest = null!;
 
     public async Task InitializeAsync()
     {
-        factory = CreateFactory(contactsPerMinute: 1000);
-        guest = NewClient();
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<BlogDbContext>();
-        await db.Database.EnsureCreatedAsync();
-        var hasher = new PasswordHasher<AppUser>();
-        foreach (var (email, role) in new[] { ("admin@example.test", Role.AdminId), ("user@example.test", Role.UserId) })
-        {
-            var user = new AppUser
-            {
-                Email = email, NormalizedEmail = email.ToUpperInvariant(), DisplayName = "Tài khoản test",
-                SearchText = SearchKey.From(email), RoleId = role, EmailConfirmed = true,
-                CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
-            };
-            user.UpdatedAt = user.CreatedAt;
-            user.PasswordHash = hasher.HashPassword(user, Password);
-            db.Users.Add(user);
-        }
-        await db.SaveChangesAsync();
+        await host.StartAsync();
+        guest = host.NewClient();
     }
 
-    public async Task DisposeAsync()
-    {
-        guest.Dispose();
-        await factory.DisposeAsync();
-        File.Delete(database);
-    }
+    public async Task DisposeAsync() => await host.DisposeAsync();
 
     [Fact]
     public async Task Guest_can_send_and_the_contact_is_saved_trimmed_with_search_text()
@@ -62,7 +32,7 @@ public sealed class ContactsTests : IAsyncLifetime
         Assert.Equal("New", body.GetProperty("status").GetString());
         Assert.EndsWith("Z", body.GetProperty("createdAt").GetString());
 
-        await using var db = OpenDb();
+        await using var db = host.OpenDb();
         var saved = await db.Set<Contact>().SingleAsync();
         Assert.Equal(body.GetProperty("id").GetInt32(), saved.Id);
         Assert.Equal("Nguyễn An", saved.Name);
@@ -86,7 +56,7 @@ public sealed class ContactsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains((await JsonAsync(response)).GetProperty("errors").EnumerateObject(),
             error => error.Name.Equals(field, StringComparison.OrdinalIgnoreCase));
-        await using var db = OpenDb();
+        await using var db = host.OpenDb();
         Assert.Equal(0, await db.Set<Contact>().CountAsync());
     }
 
@@ -108,7 +78,7 @@ public sealed class ContactsTests : IAsyncLifetime
     [Fact]
     public async Task Sending_too_often_returns_429()
     {
-        await using var limited = CreateFactory(contactsPerMinute: 2);
+        await using var limited = host.CreateFactory(new() { ["Contacts:RequestsPerMinute"] = "2" });
         using var client = limited.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         for (var i = 0; i < 2; i++)
             Assert.Equal(HttpStatusCode.Created, (await SendAsync(client, HttpMethod.Post, "/api/contacts", Form())).StatusCode);
@@ -119,7 +89,7 @@ public sealed class ContactsTests : IAsyncLifetime
     public async Task Admin_endpoints_reject_guests_and_normal_users()
     {
         var id = (await SeedAsync(("An Nguyễn", "New", 0)))[0];
-        using var user = await LoginAsync("user@example.test");
+        using var user = await host.LoginAsync("user@example.test");
         foreach (var (client, expected) in new[] { (guest, HttpStatusCode.Unauthorized), (user, HttpStatusCode.Forbidden) })
         {
             Assert.Equal(expected, (await client.GetAsync("/api/admin/contacts")).StatusCode);
@@ -132,7 +102,7 @@ public sealed class ContactsTests : IAsyncLifetime
     public async Task List_hides_the_message_and_detail_shows_it()
     {
         var id = (await SeedAsync(("An Nguyễn", "New", 0)))[0];
-        using var admin = await LoginAsync("admin@example.test");
+        using var admin = await host.LoginAsync("admin@example.test");
         var item = (await ListAsync(admin, "")).GetProperty("items")[0];
         Assert.False(item.TryGetProperty("message", out _));
         Assert.False(item.TryGetProperty("searchText", out _));
@@ -145,7 +115,7 @@ public sealed class ContactsTests : IAsyncLifetime
     public async Task List_searches_filters_sorts_and_pages()
     {
         await SeedAsync(("Bình", "New", 0), ("An", "Read", 1), ("Chi", "New", 2), ("Ếch", "Resolved", 3));
-        using var admin = await LoginAsync("admin@example.test");
+        using var admin = await host.LoginAsync("admin@example.test");
 
         Assert.Equal(["Ếch", "Chi", "An", "Bình"], await NamesAsync(admin, ""));
         Assert.Equal(["An", "Bình", "Chi", "Ếch"], await NamesAsync(admin, "sortBy=name&sortOrder=asc"));
@@ -177,7 +147,7 @@ public sealed class ContactsTests : IAsyncLifetime
     [InlineData("toDate=9999-12-31")]
     public async Task Invalid_list_query_returns_400(string query)
     {
-        using var admin = await LoginAsync("admin@example.test");
+        using var admin = await host.LoginAsync("admin@example.test");
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync("/api/admin/contacts?" + query)).StatusCode);
     }
 
@@ -185,7 +155,7 @@ public sealed class ContactsTests : IAsyncLifetime
     public async Task Status_moves_forward_only_and_increases_the_version()
     {
         var id = (await SeedAsync(("An", "New", 0)))[0];
-        using var admin = await LoginAsync("admin@example.test");
+        using var admin = await host.LoginAsync("admin@example.test");
 
         var read = await SetStatusAsync(admin, id, "Read", 1);
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
@@ -203,8 +173,8 @@ public sealed class ContactsTests : IAsyncLifetime
     public async Task Two_admins_saving_the_same_version_only_one_succeeds()
     {
         var id = (await SeedAsync(("An", "New", 0)))[0];
-        await using var first = OpenDb();
-        await using var second = OpenDb();
+        await using var first = host.OpenDb();
+        await using var second = host.OpenDb();
         // Cả hai đã đọc version 1 trước khi có ai ghi.
         var a = await first.Set<Contact>().SingleAsync(c => c.Id == id);
         await second.Set<Contact>().SingleAsync(c => c.Id == id);
@@ -217,26 +187,13 @@ public sealed class ContactsTests : IAsyncLifetime
         Assert.Equal(ContactUpdateResult.StaleVersion, result);
     }
 
-    private WebApplicationFactory<Program> CreateFactory(int contactsPerMinute) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.UseEnvironment("Testing");
-            builder.UseSetting("ConnectionStrings:BlogDatabase", $"Data Source={database};Pooling=False");
-            builder.UseSetting("Contacts:RequestsPerMinute", contactsPerMinute.ToString());
-        });
-
-    private HttpClient NewClient() => factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
-
-    private BlogDbContext OpenDb() => new(new DbContextOptionsBuilder<BlogDbContext>()
-        .UseSqlite($"Data Source={database};Pooling=False").Options);
-
     private static Dictionary<string, string?> Form(string name = "Khách", string subject = "Chủ đề",
         string message = "Nội dung liên hệ thử") =>
         new() { ["name"] = name, ["email"] = "khach@example.test", ["subject"] = subject, ["message"] = message };
 
     private async Task<int[]> SeedAsync(params (string Name, string Status, int Day)[] rows)
     {
-        await using var db = OpenDb();
+        await using var db = host.OpenDb();
         var contacts = rows.Select(row =>
         {
             var at = new DateTime(2026, 12, 21, 0, 0, 0, DateTimeKind.Utc).AddDays(row.Day);
@@ -250,22 +207,6 @@ public sealed class ContactsTests : IAsyncLifetime
         db.AddRange(contacts);
         await db.SaveChangesAsync();
         return contacts.Select(c => c.Id).ToArray();
-    }
-
-    private async Task<HttpClient> LoginAsync(string email)
-    {
-        var client = NewClient();
-        var response = await SendAsync(client, HttpMethod.Post, "/api/auth/login", new { email, password = Password });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return client;
-    }
-
-    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, object body)
-    {
-        var csrf = await client.GetFromJsonAsync<Dictionary<string, string>>("/api/auth/csrf");
-        var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
-        request.Headers.Add("X-CSRF-TOKEN", csrf!["token"]);
-        return await client.SendAsync(request);
     }
 
     private static Task<HttpResponseMessage> SetStatusAsync(HttpClient client, int id, string status, int version) =>
@@ -287,7 +228,4 @@ public sealed class ContactsTests : IAsyncLifetime
     private static async Task<string[]> NamesAsync(HttpClient admin, string query) =>
         (await ListAsync(admin, query)).GetProperty("items").EnumerateArray()
             .Select(item => item.GetProperty("name").GetString()!).ToArray();
-
-    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response) =>
-        await response.Content.ReadFromJsonAsync<JsonElement>();
 }

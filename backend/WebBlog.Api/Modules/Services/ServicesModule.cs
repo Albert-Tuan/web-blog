@@ -12,7 +12,7 @@ namespace WebBlog.Api.Modules.Services;
 /// <summary>
 /// Điểm nối của module Services. Program gọi Add trước Build,
 /// ConfigurePipeline ngay sau Build (trước HTTPS redirection) và Map sau middleware.
-/// Đã có health (S0) và liên hệ (S1); premium/thanh toán thuộc S2–S4.
+/// Gồm health (S0), liên hệ (S1), Premium và dashboard (S2), thanh toán (S3–S4), gửi mail.
 /// </summary>
 public static class ServicesModule
 {
@@ -20,6 +20,7 @@ public static class ServicesModule
     public const string HealthReadyPath = "/api/health/ready";
 
     public const string ContactsRateLimit = "contacts";
+    public const string PaymentsRateLimit = "payments";
 
     private const string ForwardedHeadersConfig =
         "Proxy:TrustedProxies không rỗng nhưng không địa chỉ nào hợp lệ; cấu hình bị bỏ qua.";
@@ -38,23 +39,34 @@ public static class ServicesModule
         if (!string.IsNullOrWhiteSpace(keysRoot))
             dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysRoot));
 
-        // F0: chưa có bảng đơn/kỳ. S2 thay bằng reader thật, giữ nguyên chữ ký IPremiumReader.
-        services.AddScoped<IPremiumReader, PremiumReaderF0>();
+        services.AddScoped<IPremiumReader, PremiumReader>();
         services.AddScoped<ServicesReadiness>();
 
-        // S1: liên hệ. Giới hạn số lần gửi mỗi phút theo IP để chống spam form.
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<ContactService>();
-        services.AddRateLimiter(options => options.AddPolicy(ContactsRateLimit, context =>
-            RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = configuration.GetValue("Contacts:RequestsPerMinute", 5),
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                })));
+        services.AddScoped<DashboardService>();
+
+        services.Configure<VnpayOptions>(configuration.GetSection(VnpayOptions.SectionName));
+        services.AddSingleton<IPaymentGateway, VnpayGateway>();
+        services.AddScoped<PaymentService>();
+
+        // Có Mail__Host thì gửi mail thật; chưa có thì giữ bản của Identity báo "chưa sẵn sàng".
+        services.Configure<MailOptions>(configuration.GetSection(MailOptions.SectionName));
+        if (!string.IsNullOrWhiteSpace(configuration["Mail:Host"]))
+            services.Replace(ServiceDescriptor.Singleton<IMailSender, SmtpMailSender>());
+
+        // Giới hạn số lần gửi mỗi phút theo IP để chống spam.
+        services.AddRateLimiter(options =>
+        {
+            options.AddPolicy(ContactsRateLimit, context => PerMinute(context, configuration.GetValue("Contacts:RequestsPerMinute", 5)));
+            options.AddPolicy(PaymentsRateLimit, context => PerMinute(context, configuration.GetValue("Payment:RequestsPerMinute", 10)));
+        });
     }
+
+    private static RateLimitPartition<string> PerMinute(HttpContext context, int limit) =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
 
     /// <summary>
     /// Proxy tin cậy và khôi phục scheme HTTPS trước khi UseHttpsRedirection chạy.

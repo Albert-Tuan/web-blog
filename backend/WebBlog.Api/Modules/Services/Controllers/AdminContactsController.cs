@@ -20,7 +20,7 @@ public class AdminContactsController(ContactService contacts) : ControllerBase
     public async Task<ActionResult<ContactDetail>> Get(int id, CancellationToken ct)
     {
         var contact = await contacts.FindAsync(id, ct);
-        return contact is null ? Error(404, "not_found", "Không tìm thấy liên hệ.") : Ok(ContactDetail.From(contact));
+        return contact is null ? this.CodeProblem(404, "not_found", "Không tìm thấy liên hệ.") : Ok(ContactDetail.From(contact));
     }
 
     [HttpPut("{id:int}/status")]
@@ -30,12 +30,9 @@ public class AdminContactsController(ContactService contacts) : ControllerBase
         return result switch
         {
             ContactUpdateResult.Updated => Ok(ContactDetail.From(contact!)),
-            ContactUpdateResult.NotFound => Error(404, "not_found", "Không tìm thấy liên hệ."),
-            ContactUpdateResult.StaleVersion => Error(409, "stale_version", "Liên hệ đã được người khác cập nhật. Vui lòng tải lại."),
-            _ => Error(409, "invalid_status_change", "Không thể chuyển sang trạng thái này."),
+            ContactUpdateResult.NotFound => this.CodeProblem(404, "not_found", "Không tìm thấy liên hệ."),
+            ContactUpdateResult.StaleVersion => this.CodeProblem(409, "stale_version", "Liên hệ đã được người khác cập nhật. Vui lòng tải lại."),
+            _ => this.CodeProblem(409, "invalid_status_change", "Không thể chuyển sang trạng thái này."),
         };
     }
-
-    private ObjectResult Error(int status, string code, string title) =>
-        Problem(statusCode: status, title: title, extensions: new Dictionary<string, object?> { ["code"] = code });
 }

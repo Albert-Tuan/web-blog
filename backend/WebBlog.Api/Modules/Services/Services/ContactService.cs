@@ -31,9 +31,9 @@ public class ContactService(BlogDbContext db, TimeProvider clock)
 
     public async Task<PageResult<ContactSummary>> ListAsync(ContactQuery query, CancellationToken ct)
     {
-        var contacts = db.Set<Contact>().AsNoTracking();
-
         // 1. Lọc và tìm kiếm
+        var contacts = db.Set<Contact>().AsNoTracking()
+            .Where(c => c.CreatedAt >= query.FromUtc && c.CreatedAt < query.EndUtc);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = SearchKey.From(query.Search);
@@ -41,21 +41,8 @@ public class ContactService(BlogDbContext db, TimeProvider clock)
         }
         if (query.Status is not null)
             contacts = contacts.Where(c => c.Status == query.Status);
-        if (query.FromDate is { } fromDate)
-        {
-            var from = fromDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-            contacts = contacts.Where(c => c.CreatedAt >= from);
-        }
-        if (query.ToDate is { } toDate)
-        {
-            var end = toDate.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-            contacts = contacts.Where(c => c.CreatedAt < end);
-        }
 
-        // 2. Đếm tổng sau khi lọc
-        var total = await contacts.CountAsync(ct);
-
-        // 3. Sắp xếp, thêm Id để thứ tự luôn cố định khi trùng giá trị
+        // 2. Sắp xếp, thêm Id để thứ tự luôn cố định khi trùng giá trị
         contacts = (query.SortBy, query.SortOrder) switch
         {
             ("name", "asc") => contacts.OrderBy(c => c.Name).ThenBy(c => c.Id),
@@ -66,16 +53,11 @@ public class ContactService(BlogDbContext db, TimeProvider clock)
             _ => contacts.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id),
         };
 
-        // 4. Lấy đúng một trang
-        var items = await contacts
-            .Skip((query.Page - 1) * query.PageSize)
-            .Take(query.PageSize)
+        // 3. Đếm tổng và lấy đúng một trang
+        return await contacts
             .Select(c => new ContactSummary(c.Id, c.Name, c.Email, c.Subject,
                 c.Status, c.CreatedAt, c.UpdatedAt, c.Version))
-            .ToListAsync(ct);
-
-        var totalPages = (int)Math.Ceiling(total / (double)query.PageSize);
-        return new PageResult<ContactSummary>(items, query.Page, query.PageSize, total, totalPages);
+            .ToPageAsync(query, ct);
     }
 
     public Task<Contact?> FindAsync(int id, CancellationToken ct) =>
