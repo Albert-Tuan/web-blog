@@ -30,6 +30,7 @@ npm-debug.log*
 
 # Testing
 coverage/
+test-results/
 
 # ASP.NET Core / local database
 **/bin/

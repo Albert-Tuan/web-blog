@@ -1,4 +1,3 @@
-```markdown
 # Nhật Ký Lập Trình — DevDiary
 
 Blog cá nhân ghi lại hành trình tự học lập trình từ con số 0, kèm công cụ quản lý việc học: lộ trình, sổ tay lỗi, snippet code và theo dõi tiến độ mỗi ngày.
@@ -50,6 +49,8 @@ cp .env.example .env
 npm run dev
 ```
 
+> Bảng `Contacts` của chức năng Liên hệ chưa có migration (sinh ở bước S5), nên lệnh `dotnet ef database update` ở trên tạm thời báo lỗi. Cách chạy thử hiện nay: [docs/services/README.md](docs/services/README.md#chạy-thử-s1-trên-máy).
+
 Mở http://localhost:5173/blog. API: http://localhost:5080/api/posts.
 Đăng ký tại `/register`, đăng nhập tại `/login`, xem tài khoản/đăng xuất tại `/account`.
 User đăng nhập được tạo bài tại `/blog/new` và sửa/xóa bài của mình. Tám bài viết mẫu được giữ trong database qua migration và chỉ đọc vì chưa có chủ sở hữu.
@@ -87,7 +88,8 @@ src/
 | `/blog/new` | Tạo bài viết (POST) |
 | `/blog/:id/edit` | Sửa bài viết (PUT) |
 | `/tags` | Trang danh sách tags |
-| `/contact` | Trang liên hệ |
+| `/contact` | Gửi liên hệ, lưu vào database |
+| `/admin/contacts` | Admin xem và xử lý liên hệ |
 | `/register` | Đăng ký và đăng nhập tự động |
 | `/login` | Đăng nhập |
 | `/account` | Tài khoản và đăng xuất |

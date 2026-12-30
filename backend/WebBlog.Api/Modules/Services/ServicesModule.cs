@@ -1,7 +1,9 @@
 using System.Net;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using WebBlog.Api.Shared;
 
@@ -10,12 +12,14 @@ namespace WebBlog.Api.Modules.Services;
 /// <summary>
 /// Điểm nối của module Services. Program gọi Add trước Build,
 /// ConfigurePipeline ngay sau Build (trước HTTPS redirection) và Map sau middleware.
-/// F0 chỉ có hook rỗng và health; nghiệp vụ premium/thanh toán/liên hệ thuộc S1–S4.
+/// Đã có health (S0) và liên hệ (S1); premium/thanh toán thuộc S2–S4.
 /// </summary>
 public static class ServicesModule
 {
     public const string HealthLivePath = "/api/health/live";
     public const string HealthReadyPath = "/api/health/ready";
+
+    public const string ContactsRateLimit = "contacts";
 
     private const string ForwardedHeadersConfig =
         "Proxy:TrustedProxies không rỗng nhưng không địa chỉ nào hợp lệ; cấu hình bị bỏ qua.";
@@ -37,6 +41,19 @@ public static class ServicesModule
         // F0: chưa có bảng đơn/kỳ. S2 thay bằng reader thật, giữ nguyên chữ ký IPremiumReader.
         services.AddScoped<IPremiumReader, PremiumReaderF0>();
         services.AddScoped<ServicesReadiness>();
+
+        // S1: liên hệ. Giới hạn số lần gửi mỗi phút theo IP để chống spam form.
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<ContactService>();
+        services.AddRateLimiter(options => options.AddPolicy(ContactsRateLimit, context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = configuration.GetValue("Contacts:RequestsPerMinute", 5),
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                })));
     }
 
     /// <summary>
