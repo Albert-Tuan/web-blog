@@ -48,6 +48,10 @@ namespace WebBlog.Api.Migrations
                 nullable: false,
                 defaultValue: "");
 
+            // Backfill DisplayName cho user cũ trước khi áp CHECK constraint.
+            // Quy tắc TL: 'Thành viên ' || Id (Id không liên tiếp vẫn hợp lệ).
+            migrationBuilder.Sql("UPDATE \"Users\" SET \"DisplayName\" = 'Thành viên ' || \"Id\" WHERE \"DisplayName\" = '' OR length(\"DisplayName\") < 2;");
+
             migrationBuilder.AddColumn<bool>(
                 name: "EmailConfirmed",
                 table: "Users",
@@ -55,12 +59,17 @@ namespace WebBlog.Api.Migrations
                 nullable: false,
                 defaultValue: false);
 
+            // Backfill legacy users: EmailConfirmed = true theo migration-handoff.
+            migrationBuilder.Sql("UPDATE \"Users\" SET \"EmailConfirmed\" = 1;");
+
             migrationBuilder.AddColumn<bool>(
                 name: "IsActive",
                 table: "Users",
                 type: "INTEGER",
                 nullable: false,
                 defaultValue: true);
+
+            migrationBuilder.Sql("UPDATE \"Users\" SET \"IsActive\" = 1;");
 
             migrationBuilder.AddColumn<string>(
                 name: "PhoneNumber",
@@ -76,12 +85,18 @@ namespace WebBlog.Api.Migrations
                 nullable: false,
                 defaultValue: 1);
 
+            migrationBuilder.Sql("UPDATE \"Users\" SET \"RoleId\" = 1 WHERE \"RoleId\" IS NULL OR \"RoleId\" = 0;");
+
             migrationBuilder.AddColumn<string>(
                 name: "SearchText",
                 table: "Users",
                 type: "TEXT",
                 nullable: false,
                 defaultValue: "");
+
+            // Backfill SearchText cho user cũ: SearchKey.From(DisplayName + " " + Email) theo contract.
+            // SQLite không có hàm normalize Unicode phức tạp; dùng DisplayName || ' ' || Email làm surrogate.
+            migrationBuilder.Sql("UPDATE \"Users\" SET \"SearchText\" = \"DisplayName\" || ' ' || \"Email\" WHERE \"SearchText\" = '';");
 
             migrationBuilder.AddColumn<DateTime>(
                 name: "UpdatedAt",
@@ -90,12 +105,17 @@ namespace WebBlog.Api.Migrations
                 nullable: false,
                 defaultValue: new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified));
 
+            // Backfill UpdatedAt = CreatedAt cho user cũ để thỏa CHECK UpdatedAt >= CreatedAt.
+            migrationBuilder.Sql("UPDATE \"Users\" SET \"UpdatedAt\" = \"CreatedAt\";");
+
             migrationBuilder.AddColumn<int>(
                 name: "Version",
                 table: "Users",
                 type: "INTEGER",
                 nullable: false,
                 defaultValue: 1);
+
+            migrationBuilder.Sql("UPDATE \"Users\" SET \"Version\" = 1 WHERE \"Version\" IS NULL OR \"Version\" < 1;");
 
             migrationBuilder.CreateTable(
                 name: "EmailVerifications",
