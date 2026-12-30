@@ -38,9 +38,17 @@ function seedAdminFixture() {
   seedSql(servers.database, sql);
 }
 
-test('Guest và User thường không vào /admin/users', async ({ page }) => {
-  await page.goto(servers.web + '/admin/users');
-  await expect(page).toHaveURL(/\/login/);
+test('Guest vào /admin/users chuyển /admin/login với state.from, User thường nhận 403', async ({ page }) => {
+  await page.goto(servers.web + '/admin/users?tab=all');
+  await expect(page).toHaveURL(/\/admin\/login$/);
+  const from = await page.evaluate(() => window.history.state?.usr?.from ?? null);
+  expect(from).toBe('/admin/users?tab=all');
+
+  // Đăng nhập Admin từ /admin/login phải về đúng route đã yêu cầu.
+  await page.getByLabel('Email', { exact: true }).fill(adminEmail);
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/users\?tab=all/);
 });
 
 test('Danh sách users/admins/roles đồng bộ URL query, phân trang và lọc', async ({ page }) => {

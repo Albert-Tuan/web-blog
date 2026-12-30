@@ -12,7 +12,8 @@ export default function RequireAuth({ children, admin = false }) {
       <ApiStatus loading={status === 'loading'} error={error} retry={refresh} />
     </div></main>
   );
-  if (!isAuthenticated) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  // Guest: route member → /login, route admin → /admin/login (giữ location.state.from).
+  if (!isAuthenticated) return <Navigate to={admin ? "/admin/login" : "/login"} replace state={{ from: location.pathname + location.search }} />;
   if (admin && user?.role !== 'Admin') return (
     <main className="main-content"><div className="container">
       <div role="alert" className="api-error">
