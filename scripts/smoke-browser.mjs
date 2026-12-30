@@ -2,7 +2,7 @@
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile, readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import path from 'node:path';
@@ -11,8 +11,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const project = path.join(root, 'backend/WebBlog.Api');
 const temporary = await mkdtemp(path.join(tmpdir(), 'web-blog-browser-'));
-const outbox = path.join(temporary, 'mail');
-const environment = { ...process.env, ConnectionStrings__BlogDatabase: `Data Source=${path.join(temporary, 'test.db')};Pooling=False`, IdentityMail__PublicOrigin: 'http://localhost:5173', TestingMail__OutboxDir: outbox };
+const environment = { ...process.env, ConnectionStrings__BlogDatabase: `Data Source=${path.join(temporary, 'test.db')}` };
 let servers = [], browser, logs = '';
 
 async function freePort() {
@@ -51,33 +50,11 @@ async function stop(process) {
 try {
   dotnet('tool', 'restore');
   dotnet('build', project);
-  // Independent test schema (EnsureCreated trong Testing-only host fixture), KHÔNG phải official migration.
-  dotnet(path.join(project, 'bin/Debug/net10.0/WebBlog.Api.dll'), '--task', 'ensure-created', '--environment', 'Testing');
-  async function tokenFor(email) {
-    for (let i = 0; i < 60; i++) {
-      try {
-        const files = await readdir(outbox);
-        for (const file of files) {
-          if (!file.startsWith('verification-')) continue;
-          const entry = JSON.parse(await readFile(path.join(outbox, file), 'utf8'));
-          if (entry.email?.toLowerCase() === email.toLowerCase() && typeof entry.url === 'string' && entry.url.includes('/verify-email#token='))
-            return entry.url.split('#token=')[1];
-        }
-      } catch { /* Thư chưa ghi xong. */ }
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    throw new Error(`Không tìm thấy thư xác minh cho ${email}`);
-  }
-  async function verifyEmail(page, email) {
-    const token = await tokenFor(email);
-    await page.goto(web + `/verify-email#token=${token}`);
-    await page.getByRole('button', { name: 'Xác nhận email' }).click();
-    await page.getByText('Email đã được xác minh.').waitFor();
-  }
+  dotnet('ef', 'database', 'update', '--project', project, '--no-build');
   const apiPort = await freePort(), webPort = await freePort();
   const web = `http://127.0.0.1:${webPort}`, api = `http://127.0.0.1:${apiPort}`;
   serve('dotnet', [path.join(project, 'bin/Debug/net10.0/WebBlog.Api.dll')], project, {
-    ...environment, ASPNETCORE_ENVIRONMENT: 'Testing', ASPNETCORE_URLS: api,
+    ...environment, ASPNETCORE_ENVIRONMENT: 'Development', ASPNETCORE_URLS: api,
     Cors__AllowedOrigins__0: web, Auth__RequestsPerMinute: '200', Logging__LogLevel__Default: 'Warning',
   });
   serve(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', `${webPort}`, '--strictPort'], root, {
@@ -105,7 +82,6 @@ try {
   await email.waitFor();
   await expect.poll(() => email.isEditable()).toBe(true);
   await email.fill('alice@example.com');
-  await page.getByLabel('Tên hiển thị').fill('Alice');
   await page.getByLabel('Mật khẩu', { exact: true }).fill('short');
   assert.equal(await page.getByLabel('Mật khẩu', { exact: true }).evaluate(input => input.checkValidity()), false);
   // Email vẫn còn nguyên sau khi form đổi trạng thái.
@@ -116,14 +92,7 @@ try {
   await page.getByText('Mật khẩu nhập lại không khớp.', { exact: true }).waitFor();
   await page.getByLabel('Nhập lại mật khẩu').fill(password);
   await page.getByRole('button', { name: 'Đăng ký', exact: true }).click();
-  await page.getByText('Kiểm tra hộp thư', { exact: false }).waitFor();
-  await verifyEmail(page, 'alice@example.com');
-  await page.goto(web + '/login');
-  await page.getByLabel('Email', { exact: true }).fill('alice@example.com');
-  await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.waitForURL(web + '/account');
-  await page.goto(web + '/blog/new');
+  await page.waitForURL(web + '/blog/new');
   await page.getByLabel('Tiêu đề').fill('Bài viết của Alice');
   await page.getByLabel('Tóm tắt').fill('Context + Axios + cookie');
   await page.getByLabel('Nội dung (hỗ trợ HTML cơ bản)').fill('<h2>Nội dung an toàn</h2><img src="x" onerror="window.xssExecuted=true"><script>window.xssExecuted=true</script>');
@@ -135,7 +104,7 @@ try {
   assert.equal(await page.evaluate(() => window.xssExecuted), undefined);
   assert.equal(await page.locator('.post-content script, .post-content [onerror]').count(), 0);
   const cached = await page.evaluate(() => JSON.parse(localStorage.getItem('webblog.user')));
-  assert.ok(['createdAt', 'displayName', 'email', 'emailConfirmed', 'hasPassword', 'id', 'role'].every(k => k in cached));
+  assert.deepEqual(Object.keys(cached).sort(), ['createdAt', 'email', 'id']);
   assert.equal(cached.email, 'alice@example.com');
   assert.ok((await alice.cookies()).find(cookie => cookie.name === 'WebBlog.Auth')?.httpOnly);
   assert.ok(!(await page.evaluate(() => document.cookie)).includes('WebBlog.Auth'));
@@ -155,19 +124,12 @@ try {
   const other = await bob.newPage();
   await other.goto(web + '/register');
   await other.getByLabel('Email', { exact: true }).fill('ALICE@EXAMPLE.COM');
-  await other.getByLabel('Tên hiển thị').fill('Bob');
   await other.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await other.getByLabel('Nhập lại mật khẩu').fill(password);
   await other.getByRole('button', { name: 'Đăng ký', exact: true }).click();
   await other.getByText('Email đã được đăng ký.', { exact: true }).waitFor();
   await other.getByLabel('Email', { exact: true }).fill('bob@example.com');
   await other.getByRole('button', { name: 'Đăng ký', exact: true }).click();
-  await other.getByText('Kiểm tra hộp thư', { exact: false }).waitFor();
-  await verifyEmail(other, 'bob@example.com');
-  await other.goto(web + '/login');
-  await other.getByLabel('Email', { exact: true }).fill('bob@example.com');
-  await other.getByLabel('Mật khẩu', { exact: true }).fill(password);
-  await other.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await other.waitForURL(web + '/account');
   await other.goto(article);
   await other.getByRole('heading', { name: 'Alice đã sửa' }).waitFor();

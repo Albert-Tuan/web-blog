@@ -55,11 +55,6 @@ export default function AuthProvider({ children }) {
     };
   }, [refresh, applyUser]);
 
-  // P2: register trả 202 chờ xác minh, KHÔNG gọi authenticate/applyUser/cache.
-  async function register(credentials) {
-    return authApi.register(credentials);
-  }
-
   async function authenticate(method, credentials) {
     const current = ++generation.current;
     const result = await authApi[method](credentials);
@@ -78,7 +73,6 @@ export default function AuthProvider({ children }) {
   return <AuthContext.Provider value={{
     user, status, error, refresh, isAuthenticated: status === 'authenticated',
     login: credentials => authenticate('login', credentials),
-    adminLogin: credentials => authenticate('adminLogin', credentials),
-    register, logout,
+    register: credentials => authenticate('register', credentials), logout,
   }}>{children}</AuthContext.Provider>;
 }

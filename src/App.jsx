@@ -43,13 +43,13 @@ function App() {
     <BrowserRouter>
       <Routes>
         {routeManifest.map(route => {
-          const { path, Component, element, onlyAdmin } = route;
-          const content = element ?? <Component onlyAdmin={onlyAdmin} />;
+          const { path, Component, element } = route;
+          const content = element ?? <Component />;
           return (
             <Route
               key={path}
               path={path}
-              element={<Wrap key={path} layout={route.layout}><Guarded access={route.access}>{content}</Guarded></Wrap>}
+              element={<Wrap layout={route.layout}><Guarded access={route.access}>{content}</Guarded></Wrap>}
             />
           );
         })}
