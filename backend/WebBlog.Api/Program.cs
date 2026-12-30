@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
@@ -18,7 +17,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddScoped<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
 builder.Services.AddSingleton<DummyPasswordHash>();
 builder.Services.AddScoped<SessionCookieEvents>();
-var cookieSecurity = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing") ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+var cookieSecurity = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
 builder.Services.AddAntiforgery(options =>
 {
     options.HeaderName = "X-CSRF-TOKEN";
@@ -27,8 +26,7 @@ builder.Services.AddAntiforgery(options =>
     options.Cookie.SameSite = SameSiteMode.Strict;
     options.Cookie.SecurePolicy = cookieSecurity;
 });
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-.AddCookie(options =>
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
 {
     options.Cookie.Name = "WebBlog.Auth";
     options.Cookie.HttpOnly = true;
@@ -37,26 +35,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
     options.SlidingExpiration = false;
     options.EventsType = typeof(SessionCookieEvents);
-    options.Events.OnSigningIn = async context =>
-    {
-        if (context.Properties.Items.Remove("reauth"))
-        {
-            context.Principal?.AddIdentity(new ClaimsIdentity([new Claim("reauth", "password")]));
-        }
-        await Task.CompletedTask;
-    };
-})
-.AddCookie(IdentityModule.TemporaryCookieScheme, options =>
-{
-    // Cookie tạm của ASP.NET core correlation: KHÔNG phải session ứng dụng, chỉ sống trong luồng OAuth.
-    options.Cookie.Name = "WebBlog.External";
-    options.Cookie.HttpOnly = true;
-    options.Cookie.SameSite = SameSiteMode.Lax; // Bắt buộc cho cross-site redirect từ Google.
-    options.Cookie.SecurePolicy = cookieSecurity;
-    options.ExpireTimeSpan = TimeSpan.FromMinutes(10);
-    options.SlidingExpiration = false;
 });
-IdentityModule.AddGoogle(builder);
 builder.Services.AddAuthorization();
 builder.Services.AddRateLimiter(options =>
 {
@@ -117,10 +96,6 @@ static async Task<int> RunTaskAsync(WebApplication app, string? task)
                 break;
             case "bootstrap-admin":
                 await IdentityModule.BootstrapAdminAsync(services, CancellationToken.None);
-                break;
-            // Chỉ fixture test độc lập (Testing) mới được phép EnsureCreated; không dành cho production.
-            case "ensure-created" when app.Environment.IsEnvironment("Testing"):
-                await services.GetRequiredService<BlogDbContext>().Database.EnsureCreatedAsync();
                 break;
             default:
                 await Console.Error.WriteLineAsync($"Unknown task '{task}'. Supported: migrate, backfill, bootstrap-admin.");

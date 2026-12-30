@@ -43,8 +43,6 @@ Named export từ `src/auth/AuthContext.js`:
 
 - `status`: `loading` / `anonymous` / `authenticated` / `error`.
 - `user`: `null` hoặc `{ id, email, displayName, role, createdAt, emailConfirmed, hasPassword }`.
-- P2/P3: `POST /api/auth/register` trả 202 `{ verificationRequired, resendAfterSeconds }` và **không** cấp phiên; `POST /api/auth/verify-email` dùng `{ token }` (204), `POST /api/auth/resend-verification` dùng `{ email }` (202, cooldown 429).
-- P3: `POST /api/auth/admin-login` đòi role Admin sau xác minh; `GET/PUT /api/me/profile` (Version optimistic concurrency, 409 `stale_version`); `PUT /api/me/password` (204, thu hồi mọi phiên).
 - F0: tài khoản cũ có thể chỉ có `id, email, createdAt`; UI hiển thị tên "Thành viên" và role User.
 - UI không suy quyền từ localStorage/cache. Khi mạng lỗi, `status = error`, không cấp quyền.
 - `GET /api/auth/me` không chứa Premium.

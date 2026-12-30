@@ -46,8 +46,6 @@ public sealed class ServicesApp : IAsyncLifetime
         // Program thật đăng ký các dịch vụ nền này; dựng lại tối thiểu để test đúng đoạn pipeline của Services.
         builder.Services.AddControllers();
         builder.Services.AddProblemDetails();
-        builder.Services.AddDistributedMemoryCache();
-        builder.Services.AddSession();
         builder.Services.AddAuthorization();
         builder.Services.AddCors(options => options.AddPolicy("Frontend", policy => policy.AllowAnyOrigin()));
         builder.Services.AddRateLimiter(options => { });
