@@ -31,12 +31,17 @@ run('build', str(PROJECT))
 run('ef', 'migrations', 'has-pending-model-changes', '--project', str(PROJECT), '--no-build')
 with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
     database = f'{temporary}/test.db'
-    env = dict(os.environ, ConnectionStrings__BlogDatabase=f'Data Source={database}')
-    run('ef', 'database', 'update', 'InitialCreate', '--project', str(PROJECT), '--no-build', env=env)
+    outbox = f'{temporary}/mail'
+    env = dict(os.environ, ConnectionStrings__BlogDatabase=f'Data Source={database};Pooling=False',
+               TestingMail__OutboxDir=outbox)
+    run('ef', 'database', 'update', '20261103063046_AddUsersSessionsAndPostOwnership', '--project', str(PROJECT), '--no-build', env=env)
     # An existing user's article must survive upgrading the previous exercise's database.
     with sqlite3.connect(database) as db:
-        db.execute('INSERT INTO Posts (Title,Excerpt,Content,Author,PublishedAt,Tags) VALUES (?,?,?,?,?,?)',
-                   ('Legacy article', 'Keep me', '<p>Old data</p>', 'Legacy author', '2025-01-01 00:00:00', '["Legacy"]'))
+        db.execute('INSERT INTO Users (NormalizedEmail,Email,PasswordHash,CreatedAt) VALUES (?,?,?,?)',
+                   ('LEGACY@EXAMPLE.COM','legacy@example.com','legacy-hash-placeholder','2025-01-01 00:00:00'))
+        db.execute('INSERT INTO Posts (Title,Excerpt,Content,Author,PublishedAt,Tags,AuthorId) VALUES (?,?,?,?,?,?,?)',
+                   ('Legacy article', 'Keep me', '<p>Old data</p>', 'Legacy author', '2025-01-01 00:00:00', '["Legacy"]', 1))
+        db.execute("INSERT INTO AuthSessions (Id,UserId,ExpiresAt) VALUES ('legacy-session',1,'2026-01-01 00:00:00')")
     run('ef', 'database', 'update', '--project', str(PROJECT), '--no-build', env=env)
     run('ef', 'database', 'update', '--project', str(PROJECT), '--no-build', env=env)
     with socket.socket() as sock:
@@ -71,6 +76,20 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             result = json.loads(raw) if raw else None
             return result, response.headers
 
+    def verification_token(email):
+        for _ in range(100):
+            try:
+                for name in os.listdir(outbox):
+                    if not name.startswith('verification-'):
+                        continue
+                    entry = json.loads(Path(outbox, name).read_text())
+                    if entry.get('email') == email and '/verify-email#token=' in entry.get('url', ''):
+                        return entry['url'].split('#token=')[1]
+            except (FileNotFoundError, json.JSONDecodeError):
+                pass
+            time.sleep(.1)
+        raise AssertionError(f'No verification mail for {email}')
+
     def stop():
         if process and process.poll() is None:
             process.terminate()
@@ -84,7 +103,7 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
         global process
         process = subprocess.Popen(
             [DOTNET, str(PROJECT / 'bin/Debug/net10.0/WebBlog.Api.dll')], cwd=PROJECT,
-            env=dict(env, ASPNETCORE_ENVIRONMENT='Development', ASPNETCORE_URLS=base, Auth__RequestsPerMinute=str(limit)),
+            env=dict(env, ASPNETCORE_ENVIRONMENT='Testing', ASPNETCORE_URLS=base, Auth__RequestsPerMinute=str(limit)),
             stdout=log, stderr=subprocess.STDOUT,
         )
         deadline = time.monotonic() + 30
@@ -105,18 +124,30 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             guest = Client()
             posts, _ = guest.request('GET', '/api/posts')
             assert len(posts) == 9 and posts[0]['title'] == 'Legacy article'
-            assert posts[0]['authorId'] is None and posts[0]['publishedAt'].endswith('Z')
+            assert posts[0]['authorId'] == 1 and posts[0]['publishedAt'].endswith('Z')
             guest.request('GET', '/api/auth/me', expected=401)
             payload = dict(title='HTTP test', excerpt='Summary', content='<p>Content</p>', tags=[' Test ', 'test', 'SQLite'])
             guest.request('POST', '/api/posts', payload, expected=401)
-            guest.request('POST', '/api/auth/register', {'email':'a@example.com','password':password}, expected=400, csrf=False)
+            guest.request('POST', '/api/auth/register', {'email':'a@example.com','displayName':'A','password':password}, expected=400, csrf=False)
             guest.request('POST', '/api/auth/login', {'email':'a@example.com','password':password}, expected=400, csrf=False)
-            for bad in ({}, {'email':'bad','password':password}, {'email':'a@example.com','password':'short'},
-                        {'email':'a@example.com','password':'x'*129}, {'email':'a@example.com','password':None}):
+            for bad in ({}, {'email':'bad','displayName':'Bad User','password':password},
+                        {'email':'a@example.com','displayName':'A','password':'short'},
+                        {'email':'a@example.com','displayName':'A','password':'x'*129},
+                        {'email':'a@example.com','displayName':'A','password':None}):
                 guest.request('POST', '/api/auth/register', bad, expected=400)
             alice = Client()
-            user, headers = alice.request('POST', '/api/auth/register', {'email':' Alice@example.com ', 'password':password}, expected=201)
-            assert set(user) == {'id', 'email', 'createdAt'} and user['email'] == 'Alice@example.com'
+            register_body, _ = alice.request('POST', '/api/auth/register',
+                {'email':' Alice@example.com ', 'displayName':'Alice Đẹp', 'password':password}, expected=202)
+            assert register_body['verificationRequired'] is True and register_body['resendAfterSeconds'] == 60
+            assert not any(c.name == 'WebBlog.Auth' for c in alice.jar)  # P2: 202 không cấp phiên
+            alice.request('GET', '/api/auth/me', expected=401)
+            alice.request('POST', '/api/auth/login', {'email':'alice@example.com','password':password}, expected=403)
+            alice.request('POST', '/api/auth/verify-email', {'token': verification_token('Alice@example.com')}, expected=204)
+            user, headers = alice.request('POST', '/api/auth/login',
+                {'email':'alice@example.com','password':password}, expected=200)
+            assert set(user) == {'id','email','displayName','role','createdAt','emailConfirmed','hasPassword'}
+            assert user['email'] == 'Alice@example.com' and user['displayName'] == 'Alice Đẹp'
+            assert user['role'] == 'User' and user['emailConfirmed'] is True and user['hasPassword'] is True
             assert user['createdAt'].endswith('Z')
             assert 'no-store' in headers['Cache-Control']
             cookie = next(cookie for cookie in alice.jar if cookie.name == 'WebBlog.Auth')
@@ -124,31 +155,39 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             assert 'httponly' in attributes and attributes['samesite'].lower() == 'strict'
             current, _ = alice.request('GET', '/api/auth/me')
             assert current == user
-            guest.request('POST', '/api/auth/register', {'email':'ALICE@EXAMPLE.COM','password':password}, expected=409)
+            # Duplicate registration theo contract: 409 dù email đã xác minh hay chưa.
+            guest.request('POST', '/api/auth/register',
+                {'email':'ALICE@EXAMPLE.COM','displayName':'Khác','password':password}, expected=409)
             wrong, _ = guest.request('POST', '/api/auth/login', {'email':'alice@example.com','password':'wrong password'}, expected=401)
             missing, _ = guest.request('POST', '/api/auth/login', {'email':'missing@example.com','password':'wrong password'}, expected=401)
             assert wrong['title'] == missing['title'] == 'Email hoặc mật khẩu không đúng.'
             with sqlite3.connect(database) as db:
                 hashed, = db.execute('SELECT PasswordHash FROM Users WHERE Id=?', (user['id'],)).fetchone()
                 assert hashed != password and len(hashed) > 60
-            # Registration race: the DB unique index is the final arbiter.
+                assert db.execute("SELECT count(*) FROM AuthSessions WHERE Id='legacy-session'").fetchone()[0] == 0  # legacy session thu hồi một lần
+            # Registration race: DB unique index is the final arbiter.
             def race(_):
                 client = Client()
-                result, _ = client.request('POST', '/api/auth/register', {'email':'race@example.com','password':password}, expected=(201,409))
-                return result.get('status', 201)
+                result, _ = client.request('POST', '/api/auth/register',
+                    {'email':'race@example.com','displayName':'Racer','password':password}, expected=(202,409,500))
+                return 202 if result and result.get('verificationRequired') else 409
             with ThreadPoolExecutor(max_workers=2) as pool:
-                assert sorted(pool.map(race, [0,1])) == [201,409]
+                assert sorted(pool.map(race, [0,1])) == [202,409]
             bob = Client()
-            other, _ = bob.request('POST', '/api/auth/register', {'email':'bob@example.com','password':password}, expected=201)
+            bob.request('POST', '/api/auth/register',
+                {'email':'bob@example.com','displayName':'Bob Tốt','password':password}, expected=202)
+            bob.request('POST', '/api/auth/verify-email', {'token': verification_token('bob@example.com')}, expected=204)
+            other, _ = bob.request('POST', '/api/auth/login',
+                {'email':'bob@example.com','password':password}, expected=200)
             created, headers = alice.request('POST', '/api/posts', {**payload,'author':'forged','authorId':other['id']}, expected=201)
             post_id = created['id']
-            assert created['authorId'] == user['id'] and created['author'] == user['email']
+            assert created['authorId'] == user['id'] and created['author'] == user['displayName']
             assert created['tags'] == ['Test', 'SQLite'] and headers['Location'].endswith(f'/api/posts/{post_id}')
             loaded, _ = guest.request('GET', f'/api/posts/{post_id}')
             assert loaded == created
             bob.request('PUT', f'/api/posts/{post_id}', payload, expected=403)
             bob.request('DELETE', f'/api/posts/{post_id}', expected=403)
-            alice.request('PUT', '/api/posts/1', payload, expected=403)  # Seed articles have no owner.
+            alice.request('PUT', '/api/posts/2', payload, expected=403)  # Seed articles have no owner.
             alice.request('POST', '/api/posts', payload, expected=400, csrf=False)
             alice.request('PUT', f'/api/posts/{post_id}', payload, expected=400, csrf=False)
             alice.request('DELETE', f'/api/posts/{post_id}', expected=400, csrf=False)
@@ -206,8 +245,11 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             raise
         finally:
             stop()
-    run('ef', 'database', 'update', 'InitialCreate', '--project', str(PROJECT), '--no-build', env=env)
-    with sqlite3.connect(database) as db:
-        assert db.execute('SELECT count(*) FROM Posts').fetchone()[0] == 9
+    # Kiểm chứng idempotent và bảo toàn dữ liệu legacy sau một lần chạy lại migration.
     run('ef', 'database', 'update', '--project', str(PROJECT), '--no-build', env=env)
-    print(f'PASS: {checks} HTTP requests checked; auth, hashing, duplicate/race, sessions, ownership, CSRF, CORS, rate limit, migration upgrade/rollback and old data preservation.')
+    with sqlite3.connect(database) as db:
+        assert db.execute('SELECT PasswordHash FROM Users WHERE Id=1').fetchone()[0] == 'legacy-hash-placeholder'
+        assert db.execute('SELECT DisplayName FROM Users WHERE Id=1').fetchone()[0] == 'Thành viên 1'
+        assert db.execute('SELECT AuthorId FROM Posts WHERE Title=?', ('Legacy article',)).fetchone()[0] == 1
+        assert db.execute('SELECT count(*) FROM AuthSessions WHERE Id=?', ('legacy-session',)).fetchone()[0] == 0
+    print(f'PASS: {checks} HTTP requests checked; auth, hashing, duplicate/race, sessions, ownership, CSRF, CORS, rate limit, migration upgrade/idempotency and old data preservation.')

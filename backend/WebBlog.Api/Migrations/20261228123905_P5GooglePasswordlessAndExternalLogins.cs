@@ -187,6 +187,9 @@ namespace WebBlog.Api.Migrations
                     table.CheckConstraint("CK_Roles_IsSystem_Bool", "\"IsSystem\" IN (0, 1)");
                 });
 
+            // Thu hồi phiên cũ đúng một lần tại thời điểm chuyển đổi (D20/D24).
+            migrationBuilder.Sql("DELETE FROM \"AuthSessions\";");
+
             migrationBuilder.InsertData(
                 table: "Roles",
                 columns: new[] { "Id", "Code", "Description", "IsSystem" },
