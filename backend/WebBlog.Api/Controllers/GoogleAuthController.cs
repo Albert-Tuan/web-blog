@@ -22,7 +22,7 @@ namespace WebBlog.Api.Controllers;
 [Route("")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class GoogleAuthController(
-    BlogDbContext db, GoogleAccountService accounts, SessionService sessions,
+    BlogDbContext db, GoogleAccountService accounts,
     GoogleAuthOptions googleOptions, TimeProvider time, IWebHostEnvironment environment) : ControllerBase
 {
     private const string SiteCallback = "/auth/complete";
@@ -245,7 +245,7 @@ public class GoogleAuthController(
         var result = await accounts.SetupPasswordAsync(userId, sessionId, identity, request.NewPassword, ct);
         if (!result.Succeeded)
             return CodeProblem(400, "setup_failed", "Không thể đặt mật khẩu lúc này.");
-        await sessions.RevokeAllAsync(userId, ct);
+        // Thu hồi phiên đã nằm trong transaction của SetupPasswordAsync; ở đây chỉ xóa cookie HTTP sau commit.
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return NoContent();
     }
