@@ -74,11 +74,12 @@ test('Regression B: đăng ký giữ dữ liệu nhập khi mật khẩu không 
   expect(state.matchesDisabled).toBe(false);
 
   await email.fill('alice@example.com');
+  await page.getByLabel('Tên hiển thị').fill('Thành viên');
   await page.getByLabel('Mật khẩu', { exact: true }).fill('Browser test passphrase 2026!');
   await page.getByLabel('Nhập lại mật khẩu').fill('does not match');
   await page.getByRole('button', { name: 'Đăng ký', exact: true }).click();
 
-  await expect(page.getByText('Mật khẩu nhập lại không khớp.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Mật khẩu nhập lại không khớp.');
   await expect(email).toHaveValue('alice@example.com'); // Không mất dữ liệu khi validation thất bại.
 });
 

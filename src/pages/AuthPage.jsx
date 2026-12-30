@@ -1,64 +1,127 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { apiError } from '../api/client';
 import ApiStatus from '../components/ApiStatus';
+import { authApi } from '../api/auth';
 
 export default function AuthPage({ mode }) {
   const registering = mode === 'register';
-  const { login, register, status, isAuthenticated, error: sessionError, refresh } = useAuth();
+  const admin = mode === 'admin';
+  const { login, adminLogin, register, status, isAuthenticated, error: sessionError, refresh } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = location.state?.from;
-  const destination = typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') && !from.includes('\\') && !/^\/(login|register)([/?#]|$)/.test(from) ? from : '/account';
-  const [form, setForm] = useState({ email: '', password: '', confirmation: '' });
+  const destination = typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') && !from.includes('\\') && !/^\/(login|register|admin\/login)([/?#]|$)/.test(from) ? from : '/account';
+  const [form, setForm] = useState({ email: '', displayName: '', password: '', confirmation: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [pendingEmail, setPendingEmail] = useState('');
+  const [resendMessage, setResendMessage] = useState('');
+  const [googleEnabled, setGoogleEnabled] = useState(null);
+  const [googleMessage, setGoogleMessage] = useState('');
+
+  useEffect(() => {
+    if (registering || pendingEmail) return;
+    let active = true;
+    authApi.googleConfig().then(data => { if (active) setGoogleEnabled(Boolean(data.enabled)); })
+      .catch(() => { if (active) setGoogleEnabled(false); });
+    return () => { active = false; };
+  }, [registering, pendingEmail]);
+
+  function startGoogle() {
+    setGoogleMessage('');
+    const destinationParam = destination !== '/account' ? `&returnUrl=${encodeURIComponent(destination)}` : '';
+    window.location.assign(authApi.googleStartUrl(admin ? 'admin' : 'site') + destinationParam);
+  }
 
   async function submit(event) {
     event.preventDefault();
     if (busy) return;
     setError('');
+    setResendMessage('');
     if (registering && form.password !== form.confirmation) {
       setError('Mật khẩu nhập lại không khớp.');
       return;
     }
     setBusy(true);
     try {
-      await (registering ? register : login)({ email: form.email.trim(), password: form.password });
+      if (registering) {
+        await register({ email: form.email.trim(), displayName: form.displayName.trim(), password: form.password });
+        setPendingEmail(form.email.trim());
+        return; // P2: 202, chưa cấp phiên; giữ lại email để gửi lại thư.
+      }
+      await (admin ? adminLogin : login)({ email: form.email.trim(), password: form.password });
       navigate(destination, { replace: true });
     } catch (err) {
       setError(apiError(err));
     } finally { setBusy(false); }
   }
 
+  async function resend() {
+    if (!pendingEmail || busy) return;
+    setBusy(true); setError(''); setResendMessage('');
+    try {
+      await authApi.resendVerification(pendingEmail);
+      setResendMessage('Đã gửi lại email xác minh.');
+    } catch (err) { setError(apiError(err)); }
+    finally { setBusy(false); }
+  }
+
   const change = event => setForm(previous => ({ ...previous, [event.target.name]: event.target.value }));
-  if (isAuthenticated) return <Navigate to={destination} replace />;
+  if (isAuthenticated && !registering) return <Navigate to={destination} replace />;
   return (
     <main className="main-content"><div className="container">
       <section className="auth-card">
-        <h1>{registering ? 'Tạo tài khoản' : 'Đăng nhập'}</h1>
-        <p>{registering ? 'Đăng ký để viết và quản lý bài viết của bạn.' : 'Chào mừng bạn trở lại Nhật Ký Lập Trình.'}</p>
-        <ApiStatus loading={status === 'loading'} error={sessionError} retry={refresh} />
-        <form onSubmit={submit} className="post-editor auth-form">
-          <fieldset disabled={busy || status === 'loading' || status === 'error'}>
-            <label htmlFor="email">Email</label>
-            <input id="email" name="email" type="email" autoComplete="email" required maxLength={254} value={form.email} onChange={change} />
-            <label htmlFor="password">Mật khẩu</label>
-            <input id="password" name="password" type="password" autoComplete={registering ? 'new-password' : 'current-password'} required minLength={registering ? 12 : undefined} maxLength={128} value={form.password} onChange={change} aria-describedby={registering ? 'password-help' : undefined} />
-            {registering && <>
-              <p id="password-help" className="auth-hint">Dùng 12–128 ký tự. Có thể dùng một cụm từ dài, dễ nhớ.</p>
-              <label htmlFor="confirmation">Nhập lại mật khẩu</label>
-              <input id="confirmation" name="confirmation" type="password" autoComplete="new-password" required maxLength={128} value={form.confirmation} onChange={change} />
-            </>}
-            <div className="post-actions"><button type="submit">{busy ? 'Đang xử lý…' : registering ? 'Đăng ký' : 'Đăng nhập'}</button></div>
-          </fieldset>
+        <h1>{registering ? 'Tạo tài khoản' : admin ? 'Đăng nhập quản trị' : 'Đăng nhập'}</h1>
+        {pendingEmail ? <>
+          <p>Kiểm tra hộp thư <strong>{pendingEmail}</strong> để xác minh email trước khi đăng nhập.</p>
+          <div className="post-actions">
+            <button type="button" disabled={busy} onClick={resend}>{busy ? 'Đang gửi…' : 'Gửi lại thư xác minh'}</button>
+            <Link to="/login">Đi tới đăng nhập</Link>
+          </div>
+          {resendMessage && <p role="status">{resendMessage}</p>}
           {error && <p role="alert" className="api-error">{error}</p>}
-        </form>
-        <p>{registering ? 'Đã có tài khoản? ' : 'Chưa có tài khoản? '}
-          <Link to={registering ? '/login' : '/register'} state={{ from: destination }}>{registering ? 'Đăng nhập' : 'Đăng ký'}</Link>
-        </p>
+        </> : <>
+          <p>{registering ? 'Đăng ký để viết và quản lý bài viết của bạn.' : admin ? 'Chỉ dành cho quản trị viên đã xác minh email.' : 'Chào mừng bạn trở lại Nhật Ký Lập Trình.'}</p>
+          <ApiStatus loading={status === 'loading'} error={sessionError} retry={refresh} />
+          <form onSubmit={submit} className="post-editor auth-form">
+            <fieldset disabled={busy || status === 'loading' || status === 'error'}>
+              <label htmlFor="email">Email</label>
+              <input id="email" name="email" type="email" autoComplete="email" required maxLength={254} value={form.email} onChange={change} />
+              {registering && <>
+                <label htmlFor="displayName">Tên hiển thị</label>
+                <input id="displayName" name="displayName" type="text" required minLength={2} maxLength={80} value={form.displayName} onChange={change} />
+              </>}
+              <label htmlFor="password">Mật khẩu</label>
+              <input id="password" name="password" type="password" autoComplete={registering ? 'new-password' : 'current-password'} required minLength={registering ? 12 : undefined} maxLength={128} value={form.password} onChange={change} aria-describedby={registering ? 'password-help' : undefined} />
+              {registering && <>
+                <p id="password-help" className="auth-hint">Dùng 12–128 ký tự. Có thể dùng một cụm từ dài, dễ nhớ.</p>
+                <label htmlFor="confirmation">Nhập lại mật khẩu</label>
+                <input id="confirmation" name="confirmation" type="password" autoComplete="new-password" required maxLength={128} value={form.confirmation} onChange={change} />
+              </>}
+              <div className="post-actions"><button type="submit">{busy ? 'Đang xử lý…' : registering ? 'Đăng ký' : 'Đăng nhập'}</button></div>
+            </fieldset>
+            {error && <p role="alert" className="api-error">{error}</p>}
+          </form>
+          {!registering && <div className="dd-google-box">
+            <h2>Tiếp tục với Google</h2>
+            {googleEnabled === false
+              ? <p className="dd-google-status">Google Login chưa được cấu hình trên máy chủ này. Vui lòng đăng nhập bằng mật khẩu.</p>
+              : <div className="dd-google-actions">
+                  <button type="button" disabled={busy || googleEnabled === null || status === 'loading'} onClick={startGoogle}>
+                    Tiếp tục với Google
+                  </button>
+                  <span className="dd-google-status">Không lưu access token của Google trên trình duyệt.</span>
+                </div>}
+            {googleMessage && <p role="alert" className="api-error">{googleMessage}</p>}
+          </div>}
+          <p>{registering ? 'Đã có tài khoản? ' : 'Chưa có tài khoản? '}
+            <Link to={registering ? '/login' : '/register'} state={{ from: destination }}>{registering ? 'Đăng nhập' : 'Đăng ký'}</Link>
+          </p>
+        </>}
       </section>
     </div></main>
   );
 }
+

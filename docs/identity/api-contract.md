@@ -143,7 +143,9 @@ Lỗi:
 | `sortOrder` | `asc` / `desc`, mặc định `desc` | ✓ | ✓ | ✓ |
 | filter | – | `isActive`, `emailConfirmed`, `role` | cố định role Admin | `code` |
 
-Không dùng tên `sort`/`order`. Tham số ngoài whitelist trả **400**. Search dùng `SearchKey.From`, giữ dấu, không dựa NOCASE của SQLite. Không nối SQL từ tên cột client gửi. Trang vượt tổng trả `items: []`. Đổi filter/search/sort/pageSize quay về trang 1.
+Không dùng tên `sort`/`order`. Tham số ngoài whitelist trả **400**. Search dùng `SearchKey.From`, giữ dấu, không dựa NOCASE của SQLite. Không nối SQL từ tên cột client gửi. Trang vượt tổng trả `items: []`. Đổi filter/search/sort/pageSize quay về trang 1. Mặc định: users/admins `createdAt` desc, roles `code` asc (Spec 1.1).
+
+`SearchText` ở P1.1 chỉ gồm tên và email (`SearchKey.From(DisplayName + " " + Email)`). Tìm theo số điện thoại dùng riêng cột `PhoneNumber` đã chuẩn hóa khi làm P4; chưa đưa số điện thoại vào `SearchText` ở P1.1.
 
 ## Email, Google và trường hợp biên
 

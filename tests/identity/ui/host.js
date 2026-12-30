@@ -1,7 +1,6 @@
-// Dựng API thật (Kestrel + SQLite tạm đã migrate) và Vite dev server thật cho UI test TV1.
-// Chỉ dùng cho test; không đụng database thật.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -20,18 +19,16 @@ async function freePort() {
 }
 
 async function ready(url) {
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 300; i++) {
     try { if ((await fetch(url)).ok) return; } catch { /* Đang khởi động. */ }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw new Error(`Server không sẵn sàng: ${url}`);
 }
 
-// Spawn và theo dõi lỗi khởi động/spawn của đúng child do host này tạo.
 function start(command, args, options) {
   const child = spawn(command, args, options);
   const state = { child, spawnError: null };
-  // 'close' chạy cả khi spawn lỗi; 'error' giữ nguyên lỗi để báo.
   state.exited = new Promise(resolve => {
     child.once('close', resolve);
     child.once('error', error => { state.spawnError = error; resolve(); });
@@ -39,7 +36,6 @@ function start(command, args, options) {
   return state;
 }
 
-// Chờ child đóng; gửi SIGKILL nếu quá hạn. An toàn khi child đã exit hoặc spawn lỗi.
 async function stopChild({ child, exited }) {
   if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return exited;
   const timer = setTimeout(() => child.kill('SIGKILL'), STOP_TIMEOUT_MS);
@@ -47,7 +43,10 @@ async function stopChild({ child, exited }) {
   try { await exited; } finally { clearTimeout(timer); }
 }
 
-// Trả { web, api, stop } cho một lượt chạy test.
+/// <summary>
+/// Independent test-only host: API thật + Vite thật + SQLite tạm (EnsureCreated qua fixture Testing)
+/// + OutboxMailSender chỉ bật ở Testing. Không dùng official migration; không đụng production.
+/// </summary>
 export async function startServers() {
   const temporary = await mkdtemp(path.join(tmpdir(), 'identity-ui-'));
   const processes = [];
@@ -56,20 +55,28 @@ export async function startServers() {
     processes.length = 0;
     await rm(temporary, { recursive: true, force: true });
   };
-  const environment = { ...process.env, ConnectionStrings__BlogDatabase: `Data Source=${path.join(temporary, 'test.db')};Pooling=False` };
+  const mailDir = path.join(temporary, 'mail');
+  const environment = {
+    ...process.env,
+    ConnectionStrings__BlogDatabase: `Data Source=${path.join(temporary, 'test.db')};Pooling=False`,
+    IdentityMail__PublicOrigin: 'http://localhost:5173',
+    // Chỉ trong UI test: lưu link xác minh vào thư mục tạm để lấy token (không log ra stdout).
+    TestingMail__OutboxDir: mailDir,
+  };
 
   try {
-    // Tạo schema bằng chính CLI F0 của API (--task migrate) trên DB tạm, không cần `dotnet ef`.
-    const migrate = spawnSync('dotnet', [dll, '--task', 'migrate'],
-      { cwd: root, env: environment, encoding: 'utf8' });
-    if (migrate.error) throw migrate.error;
-    if (migrate.status !== 0) throw new Error(migrate.stdout + migrate.stderr);
+    // Test-only host: schema SQLite tạm bằng EnsureCreated (21 CHECK) qua fixture Testing.
+    // Đây là independent test schema, KHÔNG phải official migration của TV3.
+    const schema = spawnSync('dotnet', [dll, '--task', 'ensure-created'],
+      { cwd: root, env: { ...environment, ASPNETCORE_ENVIRONMENT: 'Testing' }, encoding: 'utf8' });
+    if (schema.error) throw schema.error;
+    if (schema.status !== 0) throw new Error(schema.stdout + schema.stderr);
 
     const webPort = await freePort(), apiPort = await freePort();
     const web = `http://127.0.0.1:${webPort}`, api = `http://127.0.0.1:${apiPort}`;
     processes.push(start('dotnet', [dll], {
       cwd: project, stdio: 'ignore',
-      env: { ...environment, ASPNETCORE_ENVIRONMENT: 'Development', ASPNETCORE_URLS: api, Cors__AllowedOrigins__0: web, Auth__RequestsPerMinute: '500', Logging__LogLevel__Default: 'Warning' },
+      env: { ...environment, ASPNETCORE_ENVIRONMENT: 'Testing', ASPNETCORE_URLS: api, Cors__AllowedOrigins__0: web, Auth__RequestsPerMinute: '500', Logging__LogLevel__Default: 'Warning' },
     }));
     processes.push(start(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', `${webPort}`, '--strictPort'], {
       cwd: root, stdio: 'ignore', env: { ...process.env, VITE_API_BASE_URL: `${api}/api` },
@@ -79,12 +86,25 @@ export async function startServers() {
     if (spawnError) throw spawnError;
     await ready(api + '/api/posts');
     await ready(web);
-    // Sau readiness kiểm lại: child có thể đã chết ngay sau khi mở cổng.
     const died = processes.find(process => process.spawnError || process.child.exitCode !== null);
     if (died) throw died.spawnError ?? new Error(`Server thoát sớm (mã ${died.child.exitCode}).`);
-    return { web, api, stop };
+    return { web, api, mailDir, database: path.join(temporary, 'test.db'), stop, async verificationTokenFor(email) {
+      for (let i = 0; i < 60; i++) {
+        try {
+          const files = await readdir(mailDir);
+          for (const file of files) {
+            if (!file.startsWith('verification-')) continue;
+            const content = await readFile(path.join(mailDir, file), 'utf8');
+            const entry = JSON.parse(content);
+            if (entry.email === email && typeof entry.url === 'string' && entry.url.includes('/verify-email#token='))
+              return entry.url.split('#token=')[1];
+          }
+        } catch { /* Thư chưa ghi xong. */ }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      throw new Error(`Không tìm thấy thư xác minh cho ${email}`);
+    } };
   } catch (error) {
-    // Khởi động lỗi: dừng child và dọn thư mục trước khi ném lỗi gốc.
     await stop();
     throw error;
   }
