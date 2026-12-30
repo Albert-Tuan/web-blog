@@ -252,12 +252,18 @@ public class GoogleAuthController(
 
     private async Task<bool> IsLocalPasswordSessionAsync(int userId, string sessionId, CancellationToken ct)
     {
-        // Yêu cầu đăng nhập lại bằng mật khẩu local gần đây (phiên hiện tại có claim reauth hoặc
-        // người dùng vừa xác thực mật khẩu trong 5 phút) — kiểm từ DB thật.
+        // Yêu cầu xác thực mật khẩu local gần đây (cửa sổ 5 phút, tính từ claim có chữ ký trong ticket).
+        // SessionCookieEvents đã loại bỏ claim quá hạn; kiểm tra lại thời gian tại đây để chặn mọi đường vòng.
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId && u.IsActive && u.DeletedAt == null, ct);
-        return user is not null && !string.IsNullOrEmpty(user.PasswordHash)
-            && await db.AuthSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId && s.UserId == userId, ct)
-            && User.FindFirstValue("reauth") == "password";
+        if (user is null || string.IsNullOrEmpty(user.PasswordHash)) return false;
+        if (!await db.AuthSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId && s.UserId == userId, ct))
+            return false;
+        if (User.FindFirstValue("reauth") != "password") return false;
+        if (!DateTime.TryParse(User.FindFirstValue("reauth_time"), null,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var authenticatedAt)
+            || authenticatedAt.Kind != DateTimeKind.Utc) return false;
+        var now = time.GetUtcNow().UtcDateTime;
+        return authenticatedAt <= now && now - authenticatedAt < SessionValidator.ReauthWindow;
     }
 
     private GoogleIdentity? ResolveIdentity(ref string? provider, ref string? purpose,

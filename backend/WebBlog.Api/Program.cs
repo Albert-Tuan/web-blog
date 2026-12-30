@@ -41,7 +41,11 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     {
         if (context.Properties.Items.Remove("reauth"))
         {
-            context.Principal?.AddIdentity(new ClaimsIdentity([new Claim("reauth", "password")]));
+            var identity = new ClaimsIdentity([new Claim("reauth", "password")]);
+            if (context.Properties.Items.TryGetValue("reauth_time", out var rt) && rt is not null)
+                identity.AddClaim(new Claim("reauth_time", rt));
+            context.Properties.Items.Remove("reauth_time");
+            context.Principal?.AddIdentity(identity);
         }
         await Task.CompletedTask;
     };

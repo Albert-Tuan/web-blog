@@ -12,7 +12,7 @@ namespace WebBlog.Api.Auth;
 /// ở chế độ anonymous; endpoint cần đăng nhập nhận 401 ProblemDetails (session_invalid),
 /// không bao giờ redirect HTML.
 /// </summary>
-public class SessionCookieEvents(SessionValidator validator) : CookieAuthenticationEvents
+public class SessionCookieEvents(SessionValidator validator, TimeProvider time) : CookieAuthenticationEvents
 {
     public override async Task ValidatePrincipal(CookieValidatePrincipalContext context)
     {
@@ -23,9 +23,20 @@ public class SessionCookieEvents(SessionValidator validator) : CookieAuthenticat
 
         if (identity is not null)
         {
+            // Chỉ giữ lại bằng chứng reauth nếu có timestamp UTC hợp lệ, không ở tương lai
+            // và còn trong cửa sổ 5 phút. Không bao giờ gia hạn timestamp khi validate hay refresh.
+            string? reauthAt = null;
+            if (principal?.FindFirstValue("reauth") == "password"
+                && DateTime.TryParse(principal.FindFirstValue("reauth_time"), null,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)
+                && parsed.Kind == DateTimeKind.Utc)
+            {
+                var now = time.GetUtcNow().UtcDateTime;
+                if (parsed <= now && now - parsed < SessionValidator.ReauthWindow)
+                    reauthAt = parsed.ToString("O");
+            }
             // Principal dựng lại từ dữ liệu DB hiện hành (tên, role). Không gia hạn ticket hay hạn phiên.
-            context.ReplacePrincipal(SessionValidator.BuildPrincipal(identity,
-                context.Principal?.FindFirstValue("reauth") == "password"));
+            context.ReplacePrincipal(SessionValidator.BuildPrincipal(identity, reauthAt));
             context.ShouldRenew = false;
             return;
         }

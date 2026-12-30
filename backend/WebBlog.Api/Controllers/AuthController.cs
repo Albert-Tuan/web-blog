@@ -131,6 +131,7 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
             IsPersistent = true, ExpiresUtc = null, AllowRefresh = false
         };
         authProperties.Items["reauth"] = "password";
+        authProperties.Items["reauth_time"] = time.GetUtcNow().UtcDateTime.ToString("O");
         var rehashed = verification == PasswordVerificationResult.SuccessRehashNeeded
             ? hasher.HashPassword(user, request.Password) : null;
         var session = await sessions.StartAsync(user.Id, CurrentSessionId, ct, async () =>
@@ -269,10 +270,18 @@ public class AuthController(BlogDbContext db, IPasswordHasher<AppUser> hasher,
         AuthenticationProperties? properties = null)
     {
         // Admin claim chỉ khi đã xác nhận email (P2 đã chặn chưa xác nhận ở login).
+        var reauthTime = properties is not null && properties.Items.TryGetValue("reauth_time", out var raw)
+            ? raw : null;
+        properties?.Items.Remove("reauth_time");
+        var reauthAt = properties?.Items.Remove("reauth") == true ? reauthTime : null;
+        // Chỉ giữ again_time nếu là timestamp UTC hợp lệ từ server (không tin frontend).
+        if (reauthAt is not null && (!DateTime.TryParse(reauthAt, null,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)
+            || parsed.Kind != DateTimeKind.Utc || parsed > time.GetUtcNow().UtcDateTime))
+            reauthAt = null;
         var principal = SessionValidator.BuildPrincipal(new SessionIdentity(user.Id,
             SessionValidator.PublicName(user.Id, user.DisplayName),
-            SessionValidator.ResolvedRole(roleCode, user.EmailConfirmed), session.Id),
-            properties?.Items.Remove("reauth") == true);
+            SessionValidator.ResolvedRole(roleCode, user.EmailConfirmed), session.Id), reauthAt);
         properties ??= new AuthenticationProperties
         {
             IsPersistent = true, ExpiresUtc = new DateTimeOffset(session.ExpiresAt), AllowRefresh = false
