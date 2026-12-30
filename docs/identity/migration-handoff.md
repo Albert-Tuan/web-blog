@@ -8,7 +8,7 @@ TV1 **không** tạo migration hay snapshot. Tài liệu này tách rõ việc T
 
 - Seed `Roles` với ID/Code ổn định: `1 User`, `2 Admin` (trước mọi FK `RoleId`).
 - Gán `RoleId = 1` mặc định cho tài khoản cũ.
-- Khởi tạo trường bắt buộc cho dòng cũ: `IsActive = 1`, `EmailConfirmed = 0`, `DeletedAt = NULL`, `UpdatedAt = CreatedAt`, `Version = 1`, `SearchText = ''` (giá trị tạm, không dùng làm sentinel quyền), `DisplayName = 'Thành viên ' || Id`.
+- Khởi tạo trường bắt buộc cho dòng cũ: `IsActive = 1`, `EmailConfirmed = 0`, `DeletedAt = NULL`, `UpdatedAt = CreatedAt`, `Version = 1`, `SearchText = ''` (giá trị tạm **không** dùng làm sentinel quyền; TV1 backfill tính lại thành `SearchKey.From(DisplayName + ' ' + Email)`), `DisplayName = 'Thành viên ' || Id`.
 - Đổi `PasswordHash` thành nullable và bỏ `.IsRequired()`.
 - Tạo bảng `ExternalLogins`, `EmailVerifications`; FK, index, unique.
 - Xử lý thứ tự dữ liệu trước FK và cột NOT NULL (SQLite có thể phải rebuild bảng).
@@ -17,11 +17,15 @@ TV1 **không** tạo migration hay snapshot. Tài liệu này tách rõ việc T
 
 ### B. Identity backfill · TV1 sở hữu (`--task backfill`)
 
-- Tính lại `SearchText = SearchKey.From(DisplayName + ' ' + Email)`.
-- Chỉ cập nhật dữ liệu dẫn xuất khi cần (so giá trị cũ/mới, bỏ qua nếu bằng).
-- Chạy nhiều lần không đổi gì thêm.
-- **Không** reset `RoleId`, `IsActive`, `EmailConfirmed`, `DeletedAt`, mật khẩu, hồ sơ hợp lệ.
-- **Không** thu hồi phiên mới; không tạo Admin.
+Đã triển khai ở P1.2 (`Modules/Identity/IdentityBackfill.cs`, gọi qua `IdentityModule.BackfillAsync`):
+
+- Đọc theo lô 200 dòng, sắp theo `Id` tăng bằng keyset (ID không liên tục vẫn xử lý đúng), chỉ tải `Id, DisplayName, Email, SearchText`.
+- Tính `SearchText = SearchKey.From(DisplayName + ' ' + Email)` bằng `AccountNormalization` (dùng chung với đăng ký).
+- So sánh ordinal; chỉ ghi cột `SearchText` của dòng khác bằng `ExecuteUpdateAsync`, mỗi lô một transaction.
+- Chạy nhiều lần không đổi gì thêm (lần hai ghi 0 dòng).
+- **Không** chuẩn hóa lại cột nguồn, không tăng `Version`, không đổi `UpdatedAt`, không reset `RoleId`, `IsActive`, `EmailConfirmed`, `DeletedAt`, mật khẩu hay hồ sơ hợp lệ.
+- **Không** thu hồi phiên; không tạo Admin. Thu hồi phiên cũ và chuyển đổi một lần vẫn thuộc migration TV3 theo D20/D24.
+- Lỗi ở giữa lô rollback cả lô; các lô trước đã commit giữ nguyên và lần chạy sau hội tụ.
 
 ### C. MigrationState
 
@@ -66,7 +70,7 @@ DB test dùng `EnsureCreated` trên file tạm mỗi suite (`IdentityHost`), kh�
 | Bước | Điều kiện | Hành động | Chứng minh lần 2 không đổi |
 |---|---|---|---|
 | Tính SearchText | giá trị khác `SearchKey.From(...)` | Ghi giá trị mới | Lần 2 mọi dòng khớp → không ghi |
-| Giữ quyền | – | Không chạm Role/Active/Confirmed/Deleted/Password | Diff bảng trước/sau giống nhau |
+| Giữ quyền | – | Không chạm Role/Active/Confirmed/Deleted/Password/Version/UpdatedAt | Ảnh chụp toàn bộ cột trước/sau giống nhau (P12-06) |
 | Phiên | – | Không xóa phiên | Số phiên không đổi |
 
 Vì backfill không còn thu hồi phiên, nó không thể ảnh hưởng quyền hay trạng thái; thu hồi phiên chỉ xảy ra một lần trong migration chuyển đổi.
@@ -98,6 +102,44 @@ SELECT NormalizedEmail, count(*) FROM Users GROUP BY NormalizedEmail HAVING coun
 SELECT count(*) FROM Posts WHERE AuthorId IS NOT NULL;
 SELECT count(*) FROM Users WHERE SearchText = '';             -- 0 sau backfill
 ```
+
+### Kiểm dữ liệu cũ trước khi áp 21 CHECK (P1.6)
+
+TV3 chạy các truy vấn **chỉ đọc** sau trên bản backup trước khi tạo migration có CHECK; mọi dòng trả về là dữ liệu phải sửa tay hoặc quyết định trước khi áp constraint:
+
+```sql
+-- Roles
+SELECT Id FROM Roles WHERE length(Code) NOT BETWEEN 1 AND 20;
+SELECT Id FROM Roles WHERE length(Description) > 200;
+SELECT Id FROM Roles WHERE IsSystem NOT IN (0,1);
+-- Users
+SELECT Id FROM Users WHERE length(Email) NOT BETWEEN 1 AND 254;
+SELECT Id FROM Users WHERE length(NormalizedEmail) NOT BETWEEN 1 AND 254;
+SELECT Id FROM Users WHERE length(DisplayName) NOT BETWEEN 2 AND 80;
+SELECT Id FROM Users WHERE BirthYear IS NOT NULL AND BirthYear < 1900;
+SELECT Id FROM Users WHERE Address IS NOT NULL AND length(Address) > 255;
+SELECT Id FROM Users WHERE PhoneNumber IS NOT NULL AND length(PhoneNumber) > 20;
+SELECT Id FROM Users WHERE IsActive NOT IN (0,1) OR EmailConfirmed NOT IN (0,1);
+SELECT Id FROM Users WHERE typeof(Version) <> 'integer' OR Version < 1;
+SELECT Id FROM Users WHERE UpdatedAt < CreatedAt;
+-- AuthSessions
+SELECT Id FROM AuthSessions WHERE length(Id) NOT BETWEEN 1 AND 32;
+-- ExternalLogins
+SELECT Id FROM ExternalLogins WHERE length(Provider) NOT BETWEEN 1 AND 50;
+SELECT Id FROM ExternalLogins WHERE length(Subject) NOT BETWEEN 1 AND 255;
+-- EmailVerifications
+SELECT Id FROM EmailVerifications WHERE length(TokenHash) NOT BETWEEN 1 AND 64;
+SELECT Id FROM EmailVerifications WHERE ExpiresAt <= CreatedAt;
+SELECT Id FROM EmailVerifications WHERE UsedAt IS NOT NULL AND (UsedAt < CreatedAt OR UsedAt >= ExpiresAt);
+SELECT Id FROM EmailVerifications WHERE RevokedAt IS NOT NULL AND RevokedAt < CreatedAt;
+SELECT Id FROM EmailVerifications WHERE UsedAt IS NOT NULL AND RevokedAt IS NOT NULL;
+```
+
+Lưu ý: `DisplayName` mặc định cho tài khoản cũ phải đúng `'Thành viên ' || Id` (≥ 2 ký tự) trước CK-U03; `UpdatedAt` phải `>= CreatedAt` trước CK-U10.
+
+### CHECK trong migration (TV3)
+
+EF Fluent API đã khai 21 CHECK trong model; migration do TV3 sinh phải chứa đúng chúng (SQLite rebuild bảng). Trạng thái hiện tại: **EF model verified, EnsureCreated verified, official migration pending TV3, migration upgrade chưa được nghiệm thu**. Test cần chạy lại khi migration thật có: toàn bộ P16 CHECK tests trên DB tạo bằng `Migrate` thay vì `EnsureCreated`, ca `CliTaskTests.Migrate_creates_the_schema_then_exits`, và `dotnet ef migrations has-pending-model-changes` phải hết pending.
 
 ## Ranh giới P1 register 201 / P2 register 202
 

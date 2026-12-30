@@ -23,7 +23,22 @@ namespace WebBlog.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Address")
+                        .HasMaxLength(255)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("BirthYear")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(80)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Email")
@@ -31,21 +46,73 @@ namespace WebBlog.Api.Migrations
                         .HasMaxLength(254)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("EmailConfirmed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
                     b.Property<string>("NormalizedEmail")
                         .IsRequired()
                         .HasMaxLength(254)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PasswordHash")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PhoneNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RoleId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
+                    b.Property<string>("SearchText")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
 
                     b.HasKey("Id");
 
                     b.HasIndex("NormalizedEmail")
                         .IsUnique();
 
-                    b.ToTable("Users");
+                    b.HasIndex("RoleId");
+
+                    b.ToTable("Users", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Users_Address_Length", "\"Address\" IS NULL OR length(\"Address\") <= 255");
+
+                            t.HasCheckConstraint("CK_Users_BirthYear_Range", "\"BirthYear\" IS NULL OR \"BirthYear\" >= 1900");
+
+                            t.HasCheckConstraint("CK_Users_DisplayName_Length", "length(\"DisplayName\") BETWEEN 2 AND 80");
+
+                            t.HasCheckConstraint("CK_Users_EmailConfirmed_Bool", "\"EmailConfirmed\" IN (0, 1)");
+
+                            t.HasCheckConstraint("CK_Users_Email_Length", "length(\"Email\") BETWEEN 1 AND 254");
+
+                            t.HasCheckConstraint("CK_Users_IsActive_Bool", "\"IsActive\" IN (0, 1)");
+
+                            t.HasCheckConstraint("CK_Users_NormalizedEmail_Length", "length(\"NormalizedEmail\") BETWEEN 1 AND 254");
+
+                            t.HasCheckConstraint("CK_Users_PhoneNumber_Length", "\"PhoneNumber\" IS NULL OR length(\"PhoneNumber\") <= 20");
+
+                            t.HasCheckConstraint("CK_Users_UpdatedAt_After_CreatedAt", "\"UpdatedAt\" >= \"CreatedAt\"");
+
+                            t.HasCheckConstraint("CK_Users_Version_Positive", "typeof(\"Version\") = 'integer' AND \"Version\" >= 1");
+                        });
                 });
 
             modelBuilder.Entity("WebBlog.Api.Models.AuthSession", b =>
@@ -66,7 +133,10 @@ namespace WebBlog.Api.Migrations
 
                     b.HasIndex("UserId");
 
-                    b.ToTable("AuthSessions");
+                    b.ToTable("AuthSessions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AuthSessions_Id_Length", "length(\"Id\") BETWEEN 1 AND 32");
+                        });
                 });
 
             modelBuilder.Entity("WebBlog.Api.Models.Post", b =>
@@ -196,6 +266,151 @@ namespace WebBlog.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WebBlog.Api.Modules.Identity.Models.EmailVerification", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("UsedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("EmailVerifications", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_EmailVerifications_ExpiresAt_After_CreatedAt", "\"ExpiresAt\" > \"CreatedAt\"");
+
+                            t.HasCheckConstraint("CK_EmailVerifications_RevokedAt_Range", "\"RevokedAt\" IS NULL OR \"RevokedAt\" >= \"CreatedAt\"");
+
+                            t.HasCheckConstraint("CK_EmailVerifications_TokenHash_Length", "length(\"TokenHash\") BETWEEN 1 AND 64");
+
+                            t.HasCheckConstraint("CK_EmailVerifications_UsedAt_Range", "\"UsedAt\" IS NULL OR (\"UsedAt\" >= \"CreatedAt\" AND \"UsedAt\" < \"ExpiresAt\")");
+
+                            t.HasCheckConstraint("CK_EmailVerifications_UsedAt_RevokedAt_MutuallyExclusive", "\"UsedAt\" IS NULL OR \"RevokedAt\" IS NULL");
+                        });
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Identity.Models.ExternalLogin", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Provider", "Subject")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Provider")
+                        .IsUnique();
+
+                    b.ToTable("ExternalLogins", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ExternalLogins_Provider_Length", "length(\"Provider\") BETWEEN 1 AND 50");
+
+                            t.HasCheckConstraint("CK_ExternalLogins_Subject_Length", "length(\"Subject\") BETWEEN 1 AND 255");
+                        });
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Identity.Models.Role", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsSystem")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("Roles", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Roles_Code_Length", "length(\"Code\") BETWEEN 1 AND 20");
+
+                            t.HasCheckConstraint("CK_Roles_Description_Length", "length(\"Description\") <= 200");
+
+                            t.HasCheckConstraint("CK_Roles_IsSystem_Bool", "\"IsSystem\" IN (0, 1)");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Code = "User",
+                            Description = "Thành viên",
+                            IsSystem = true
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Code = "Admin",
+                            Description = "Quản trị viên",
+                            IsSystem = true
+                        });
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Models.AppUser", b =>
+                {
+                    b.HasOne("WebBlog.Api.Modules.Identity.Models.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("WebBlog.Api.Models.AuthSession", b =>
                 {
                     b.HasOne("WebBlog.Api.Models.AppUser", null)
@@ -211,6 +426,24 @@ namespace WebBlog.Api.Migrations
                         .WithMany()
                         .HasForeignKey("AuthorId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Identity.Models.EmailVerification", b =>
+                {
+                    b.HasOne("WebBlog.Api.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Identity.Models.ExternalLogin", b =>
+                {
+                    b.HasOne("WebBlog.Api.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }
