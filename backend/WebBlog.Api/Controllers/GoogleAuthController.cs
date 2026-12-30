@@ -238,7 +238,7 @@ public class GoogleAuthController(
         if (fields is null || fields.Length != 5 || !int.TryParse(fields[0], out var proofUserId)
             || proofUserId != userId || fields[1] != sessionId
             || !DateTime.TryParse(fields[3], null, System.Globalization.DateTimeStyles.RoundtripKind, out var expires)
-            || expires < time.GetUtcNow().UtcDateTime)
+            || time.GetUtcNow().UtcDateTime >= expires)
             return CodeProblem(400, "proof_invalid", "Phiên xác minh Google đã hết hạn hoặc không hợp lệ.");
 
         var identity = new GoogleIdentity(fields[2], "", true, null);
