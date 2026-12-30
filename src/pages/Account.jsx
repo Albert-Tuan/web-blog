@@ -12,7 +12,7 @@ export default function Account() {
   const [profile, setProfile] = useState(null);
   const [form, setForm] = useState(null);
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmation: '' });
-  const [setupForm, setSetupForm] = useState({ proof: '', newPassword: '', confirmation: '' });
+  const [setupForm, setSetupForm] = useState({ newPassword: '', confirmation: '' });
   const [message, setMessage] = useState('');
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [googleLink, setGoogleLink] = useState(null);
@@ -24,7 +24,7 @@ export default function Account() {
     let active = true;
     authApi.googleConfig().then(data => { if (active) setGoogleEnabled(Boolean(data.enabled)); })
       .catch(() => {});
-    authApi.googleLink().then(data => { if (active) setGoogleLink(data); })
+    authApi.getGoogleLinkStatus().then(data => { if (active) setGoogleLink(data); })
       .catch(() => { if (active) setGoogleLink(null); });
     return () => { active = false; };
   }, [user?.id]);
@@ -78,7 +78,7 @@ export default function Account() {
     }
     setBusy(true);
     try {
-      await authApi.passwordSetup({ proof: setupForm.proof, newPassword: setupForm.newPassword });
+      await authApi.passwordSetup({ newPassword: setupForm.newPassword });
       await logout();
       navigate('/login', { replace: true });
     } catch (err) { setError(apiError(err)); setBusy(false); }
@@ -95,7 +95,7 @@ export default function Account() {
   async function linkGoogle() {
     setError(''); setMessage(''); setBusy(true);
     try {
-      const { startUrl } = await authApi.googleLink();
+      const { startUrl } = await authApi.startGoogleLink();
       window.location.assign(startUrl);
     } catch (err) { setError(apiError(err)); setBusy(false); }
   }
@@ -103,7 +103,7 @@ export default function Account() {
   async function unlinkGoogle() {
     setError(''); setMessage(''); setBusy(true);
     try {
-      await authApi.googleUnlink();
+      await authApi.unlinkGoogle();
       setGoogleLink(null);
       setMessage('Đã gỡ liên kết Google.');
       await refresh();
@@ -142,10 +142,14 @@ export default function Account() {
           {!googleEnabled
             ? <p>Google Login chưa được cấu hình trên máy chủ này.</p>
             : <div className="dd-google-actions">
-                {!googleLink?.linked
-                  ? <button type="button" disabled={busy} onClick={linkGoogle}>Liên kết Google</button>
-                  : <button type="button" disabled={busy} onClick={unlinkGoogle}>Gỡ liên kết Google</button>}
-                <span>Đăng nhập lại bằng mật khẩu được yêu cầu trước khi liên kết.</span>
+                {googleLink === null
+                  ? <span role="status">Không tải được trạng thái liên kết Google.</span>
+                  : <>
+                      {!googleLink.linked
+                        ? <button type="button" disabled={busy} onClick={linkGoogle}>Liên kết Google</button>
+                        : <button type="button" disabled={busy || !googleLink.canUnlink} onClick={unlinkGoogle}>Gỡ liên kết Google</button>}
+                      <span>Đăng nhập lại bằng mật khẩu được yêu cầu trước khi liên kết.</span>
+                    </>}
               </div>}
         </div>
         {profile === null && !error && <button type="button" onClick={() => loadProfile().catch(err => setError(apiError(err)))}>Xem / chỉnh sửa hồ sơ</button>}
@@ -180,8 +184,6 @@ export default function Account() {
         </form>
         {setupMode && <form onSubmit={setupPassword} className="post-editor auth-form">
           <h2>Đặt mật khẩu lần đầu</h2>
-          <label htmlFor="setupProof">Mã xác minh Google</label>
-          <input id="setupProof" required value={setupForm.proof} onChange={e => setSetupForm({ ...setupForm, proof: e.target.value })} />
           <label htmlFor="setupNewPassword">Mật khẩu mới</label>
           <input id="setupNewPassword" type="password" required minLength={12} maxLength={128} value={setupForm.newPassword} onChange={e => setSetupForm({ ...setupForm, newPassword: e.target.value })} />
           <label htmlFor="setupConfirmation">Nhập lại mật khẩu mới</label>

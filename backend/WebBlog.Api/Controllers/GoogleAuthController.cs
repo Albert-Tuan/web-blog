@@ -112,7 +112,7 @@ public class GoogleAuthController(
             if (proof.Subject != identity.Subject)
                 return Redirect(QueryHelpers.AddQueryString(SiteCallback, new Dictionary<string, string?> { ["error"] = "subject_mismatch" }));
             HttpContext.Session.SetString("GoogleSetupProof", $"{userId}|{sessionId}|{identity.Subject}|{time.GetUtcNow().UtcDateTime.AddMinutes(5):O}|{nonce}");
-            return Redirect("/account/password?setup=1");
+            return Redirect("/account?setup=1");
         }
 
         // Sign-in flow
@@ -214,7 +214,7 @@ public class GoogleAuthController(
         var linked = db.ExternalLogins.AsNoTracking().SingleOrDefault(l => l.UserId == userId && l.Provider == GoogleAccountService.Provider);
         if (linked is null) return CodeProblem(400, "not_linked", "Tài khoản chưa liên kết Google.");
 
-        var nonce = GoogleProof.Issue(HttpContext, "set-password", "site", linked.Subject, "/account/password",
+        var nonce = GoogleProof.Issue(HttpContext, "set-password", "site", linked.Subject, "/account",
             time.GetUtcNow().UtcDateTime);
         var properties = new AuthenticationProperties
         {
@@ -223,8 +223,8 @@ public class GoogleAuthController(
         properties.Items[GoogleProofEvents.AudienceKey] = "site";
         properties.Items[GoogleProofEvents.PurposeKey] = "set-password";
         properties.Items[GoogleProofEvents.NonceKey] = nonce;
-        properties.Items[GoogleProofEvents.ReturnUrlKey] = "/account/password";
-        return Ok(new { startUrl = Url.Action(nameof(Start), "GoogleAuth", new { audience = "site", returnUrl = "/account/password" }) });
+        properties.Items[GoogleProofEvents.ReturnUrlKey] = "/account";
+        return Ok(new { startUrl = Url.Action(nameof(Start), "GoogleAuth", new { audience = "site", returnUrl = "/account" }) });
     }
 
     [HttpPost("api/me/password/setup"), Authorize]
@@ -236,7 +236,7 @@ public class GoogleAuthController(
         var sessionId = User.FindFirstValue("session_id") ?? "";
         var fields = rawProof?.Split('|');
         if (fields is null || fields.Length != 5 || !int.TryParse(fields[0], out var proofUserId)
-            || proofUserId != userId || fields[1] != sessionId || fields[4] != request.Proof
+            || proofUserId != userId || fields[1] != sessionId
             || !DateTime.TryParse(fields[3], null, System.Globalization.DateTimeStyles.RoundtripKind, out var expires)
             || expires < time.GetUtcNow().UtcDateTime)
             return CodeProblem(400, "proof_invalid", "Phiên xác minh Google đã hết hạn hoặc không hợp lệ.");

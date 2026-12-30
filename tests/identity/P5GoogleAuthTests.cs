@@ -388,25 +388,13 @@ public class P5GoogleAuthTests
         using var complete = await host.RunOAuthAsync(startUrl);
         Assert.Equal(HttpStatusCode.Redirect, complete.StatusCode);
         var location = new Uri(SiteOrigin + complete.Headers.Location!.OriginalString).PathAndQuery;
-        Assert.Equal("/account/password?setup=1", location);
+        Assert.Equal("/account?setup=1", location);
         var cookies = string.Join(";", host.Cookies.GetCookies(new Uri(SiteOrigin)).Cast<Cookie>().Select(c => $"{c.Name}={c.Value}"));
         Assert.Contains("WebBlog.Proof=", cookies);
 
-        // Proof phải khớp phiên; sai proof bị từ chối và không tiêu thụ token sai.
-        var bad = await host.SendAsync(HttpMethod.Post, "/api/me/password/setup",
-            new { proof = "wrong-proof", newPassword = "My new strong passphrase 2026!" });
-        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
-        Assert.Equal("proof_invalid", (await JsonAsync(bad))["code"]?.ToString());
-
-        // Cần lấy nonce từ challenge redirect (state do handler ký, không lộ).
-        using var setupAgain = await host.SendAsync(HttpMethod.Post, "/api/me/password/setup-start", null);
-        using var againComplete = await host.RunOAuthAsync((await JsonAsync(setupAgain))["startUrl"]!.ToString()!);
-        Assert.Equal("/account/password?setup=1", new Uri(SiteOrigin + againComplete.Headers.Location!.OriginalString).PathAndQuery);
-
-        // Proof nằm trong session cookie do server lưu (băm). Kiểm luồng bằng cách đọc từ session store nội bộ.
-        var proof = await ExtractProofAsync(host);
+        // Không có proof trong request: server lưu proof trong session gắn user/session/subject/purpose.
         var setPassword = await host.SendAsync(HttpMethod.Post, "/api/me/password/setup",
-            new { proof, newPassword = "My new strong passphrase 2026!" });
+            new { newPassword = "My new strong passphrase 2026!" });
         Assert.Equal(HttpStatusCode.NoContent, setPassword.StatusCode);
 
         await using var db = await host.Base.OpenDbAsync();
