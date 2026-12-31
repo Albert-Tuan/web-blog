@@ -17,10 +17,16 @@ public sealed class IntegrationAuditReliability
             new { email, displayName = "Deleted Control", password = P11Host.Password });
         Assert.Equal(HttpStatusCode.Accepted, registration.StatusCode);
         var token = Assert.Single(host.Mail.Verifications).Url.Split("#token=")[1];
+        int version;
+        DateTime updatedAt;
         await using (var db = await host.OpenDbAsync())
         {
             var user = await db.Users.SingleAsync();
             Assert.True(user.IsActive);
+            Assert.Null(user.DeletedAt);
+            version = user.Version;
+            updatedAt = user.UpdatedAt;
+            // Cô lập cờ DeletedAt. Luồng xóa qua API và tăng Version được kiểm ở P4.
             user.DeletedAt = user.CreatedAt;
             // Outside cooldown so a throttled request cannot masquerade as a deleted account.
             var proof = await db.EmailVerifications.SingleAsync();
@@ -35,7 +41,9 @@ public sealed class IntegrationAuditReliability
         await using var check = await host.OpenDbAsync();
         var account = await check.Users.IgnoreQueryFilters().SingleAsync();
         Assert.True(account.IsActive);
-        Assert.NotNull(account.DeletedAt);
+        Assert.Equal(account.CreatedAt, account.DeletedAt);
+        Assert.Equal(version, account.Version);
+        Assert.Equal(updatedAt, account.UpdatedAt);
         Assert.False(account.EmailConfirmed);
         Assert.Null((await check.EmailVerifications.SingleAsync()).UsedAt);
         Assert.False(await check.AuthSessions.AnyAsync());
