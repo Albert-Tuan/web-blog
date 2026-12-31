@@ -320,46 +320,69 @@ public class P5GoogleAuthTests
         Assert.Equal(0, await db.Users.CountAsync());
     }
 
-    [Fact]
-    public async Task Local_session_can_link_unlink_and_cannot_unlink_last_method()
+    private static async Task LoginLocalOwnerAsync(GoogleHost host)
     {
-        await using var host = await new GoogleHost().StartAsync();
-        // Seed hồ sơ đã xác minh email rồi đăng nhập local thật để có phiên + reauth claim.
+        await host.StartAsync();
         await SeedUserAsync(host.Base, "owner@example.test", "Local Owner");
-        var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login",
+        using var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login",
             new { email = "owner@example.test", password = P11Host.Password });
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+    }
 
-        // Đăng nhập local vừa xác thực mật khẩu → có reauth claim cho phiên này.
-        var linkStatusFirst = await host.SendAsync(HttpMethod.Get, "/api/me/google/link", null);
-        Assert.Equal(HttpStatusCode.OK, linkStatusFirst.StatusCode);
-        var emailOnlyLogin = await host.SendAsync(HttpMethod.Post, "/api/auth/login",
-            new { email = "owner@example.test", password = P11Host.Password });
-        Assert.Equal(HttpStatusCode.OK, emailOnlyLogin.StatusCode);
-        var missing = await host.SendAsync(HttpMethod.Post, "/api/me/google/link", null);
-        Assert.Equal(HttpStatusCode.OK, missing.StatusCode);
+    [Fact]
+    public async Task Recent_local_password_login_links_google_to_existing_owner()
+    {
+        await using var host = new GoogleHost();
+        await LoginLocalOwnerAsync(host);
+        using var initial = await host.SendAsync(HttpMethod.Get, "/api/me/google/link", null);
+        Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+        var state = await JsonAsync(initial);
+        Assert.True(IsJsonTrue(state["hasPassword"]));
+        Assert.Equal(JsonValueKind.False, ((JsonElement)state["linked"]!).ValueKind);
+        await using (var before = await host.Base.OpenDbAsync())
+            Assert.False(await before.ExternalLogins.AnyAsync());
 
-        // Đăng nhập lại bằng mật khẩu để lấy claim reauth=password.
-        var reauth = await host.SendAsync(HttpMethod.Post, "/api/auth/login",
-            new { email = "owner@example.test", password = P11Host.Password });
-        Assert.Equal(HttpStatusCode.OK, reauth.StatusCode);
-        var linkStart = await host.SendAsync(HttpMethod.Post, "/api/me/google/link", null);
+        using var linkStart = await host.SendAsync(HttpMethod.Post, "/api/me/google/link", null);
         Assert.Equal(HttpStatusCode.OK, linkStart.StatusCode);
         var startUrl = (await JsonAsync(linkStart))["startUrl"]!.ToString()!;
         host.Provider.Resolve = _ => ("link-sub-owner", "owner@example.test", true, "Local Owner");
         using var complete = await host.RunOAuthAsync(startUrl);
+        Assert.Equal(HttpStatusCode.Redirect, complete.StatusCode);
         Assert.Equal("/auth/complete?linked=ok", new Uri(SiteOrigin + complete.Headers.Location!.OriginalString).PathAndQuery);
 
-        var status = await host.SendAsync(HttpMethod.Get, "/api/me/google/link", null);
+        using var status = await host.SendAsync(HttpMethod.Get, "/api/me/google/link", null);
+        Assert.Equal(HttpStatusCode.OK, status.StatusCode);
         var statusJson = await JsonAsync(status);
         Assert.True(IsJsonTrue(statusJson["linked"]));
         Assert.True(IsJsonTrue(statusJson["hasPassword"]));
         Assert.True(IsJsonTrue(statusJson["canUnlink"]));
+        await using var db = await host.Base.OpenDbAsync();
+        var link = await db.ExternalLogins.SingleAsync();
+        Assert.Equal((await db.Users.SingleAsync()).Id, link.UserId);
+        Assert.Equal("Google", link.Provider);
+        Assert.Equal("link-sub-owner", link.Subject);
+    }
 
-        var unlink = await host.SendAsync(HttpMethod.Delete, "/api/me/google/link", null);
+    [Fact]
+    public async Task Owner_with_local_password_can_unlink_existing_google_login()
+    {
+        await using var host = new GoogleHost();
+        await LoginLocalOwnerAsync(host);
+        await using (var before = await host.Base.OpenDbAsync())
+        {
+            var owner = await before.Users.SingleAsync();
+            Assert.NotNull(owner.PasswordHash);
+            before.ExternalLogins.Add(new WebBlog.Api.Modules.Identity.Models.ExternalLogin
+            {
+                UserId = owner.Id, Provider = "Google", Subject = "unlink-owner", CreatedAt = owner.CreatedAt
+            });
+            await before.SaveChangesAsync();
+        }
+        using var unlink = await host.SendAsync(HttpMethod.Delete, "/api/me/google/link", null);
         Assert.Equal(HttpStatusCode.NoContent, unlink.StatusCode);
         await using var db = await host.Base.OpenDbAsync();
         Assert.Equal(0, await db.ExternalLogins.CountAsync());
+        Assert.NotNull((await db.Users.SingleAsync()).PasswordHash);
     }
 
     [Fact]

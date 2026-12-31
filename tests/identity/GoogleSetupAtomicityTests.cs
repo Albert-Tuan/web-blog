@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Mvc.Filters;
 using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -55,6 +56,25 @@ public class GoogleSetupAtomicityTests
         public Task SendPasswordChangedAsync(string email, CancellationToken ct) => Task.CompletedTask;
     }
 
+    // MVC chạy action filter sau [Authorize]. Chỉ đồng bộ hai request của ca cạnh tranh.
+    private sealed class SetupGate : IAsyncActionFilter
+    {
+        private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int arrivals;
+
+        public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
+        {
+            var http = context.HttpContext;
+            if (http.Request.Path == "/api/me/password/setup")
+            {
+                Assert.True(http.User.Identity?.IsAuthenticated);
+                if (Interlocked.Increment(ref arrivals) == 2) ready.TrySetResult();
+                await ready.Task.WaitAsync(TimeSpan.FromSeconds(10), http.RequestAborted);
+            }
+            await next();
+        }
+    }
+
     private sealed class Host : IAsyncDisposable
     {
         public P11Host Base { get; } = new();
@@ -63,7 +83,7 @@ public class GoogleSetupAtomicityTests
         public HttpClient Client { get; private set; } = null!;
         public CookieContainer Cookies { get; } = new();
 
-        public async Task<Host> StartAsync(bool injectFault = false)
+        public async Task<Host> StartAsync(bool injectFault = false, bool synchronizeSetup = false)
         {
             Provider.Resolve = _ => ("google-atomic-sub", "atomic.google@example.test", true, "Google Atomic");
             var options = new GoogleAuthOptions { ClientId = "test-google-client-id", ClientSecret = "test-google-client-secret" };
@@ -82,6 +102,8 @@ public class GoogleSetupAtomicityTests
                     services.Remove(services.Single(d => d.ServiceType == typeof(IMailSender)));
                     services.AddSingleton<IMailSender, NoopMail>();
                     services.AddSingleton(options);
+                    if (synchronizeSetup)
+                        services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(o => o.Filters.Add(new SetupGate()));
                     services.Remove(services.Single(d => d.ServiceType == typeof(DbContextOptions<BlogDbContext>)));
                     services.AddDbContext<BlogDbContext>(o => o
                         .UseSqlite($"Data Source={Base.DatabasePath};Pooling=False;Foreign Keys=True")
@@ -213,11 +235,17 @@ public class GoogleSetupAtomicityTests
         using var complete = await host.RunOAuthAsync();
         Assert.Equal(HttpStatusCode.Redirect, complete.StatusCode);
         Assert.Equal("/account?setup=1", complete.Headers.Location!.OriginalString);
+        AppUser before;
+        AuthSession session;
         await using (var db = await host.Base.OpenDbAsync())
         {
             var user = await db.Users.SingleAsync();
             Assert.Null(user.PasswordHash);
             Assert.Equal(1, user.Version);
+            before = user;
+            session = await db.AuthSessions.SingleAsync();
+            Assert.True(user.EmailConfirmed);
+            Assert.False(await db.EmailVerifications.AnyAsync());
         }
 
         host.Fault.Fail = true;
@@ -230,7 +258,16 @@ public class GoogleSetupAtomicityTests
         var after = await check.Users.SingleAsync();
         Assert.Null(after.PasswordHash);
         Assert.Equal(1, after.Version);
-        var updatedAt = after.UpdatedAt;
+        Assert.Equal(before.UpdatedAt, after.UpdatedAt);
+        Assert.Equal(before.IsActive, after.IsActive);
+        Assert.Equal(before.DeletedAt, after.DeletedAt);
+        Assert.Equal(before.RoleId, after.RoleId);
+        Assert.Equal(before.EmailConfirmed, after.EmailConfirmed);
+        Assert.False(await check.EmailVerifications.AnyAsync());
+        var retained = await check.AuthSessions.SingleAsync();
+        Assert.True(session.Id == retained.Id);
+        Assert.Equal(session.UserId, retained.UserId);
+        Assert.Equal(session.ExpiresAt, retained.ExpiresAt);
         Assert.Equal(1, await check.AuthSessions.CountAsync());
     }
 
@@ -238,7 +275,7 @@ public class GoogleSetupAtomicityTests
     public async Task Concurrent_setup_with_same_proof_commits_at_most_once()
     {
         await using var host = new Host();
-        await host.StartAsync();
+        await host.StartAsync(synchronizeSetup: true);
         await SeedGoogleOnlyAsync(host.Base);
         await SignInAsGoogleOnlyAsync(host);
 
@@ -248,32 +285,54 @@ public class GoogleSetupAtomicityTests
         var csrf = (await host.Client.GetFromJsonAsync<Dictionary<string, string>>("/api/auth/csrf"))!["token"];
 
         // Hai request scope độc lập, cùng cookie/proof, phát đồng thời qua WebApplicationFactory client.
-        var clients = new[]
+        HttpClient NewClient() => host.Base.Factory.CreateClient(new WebApplicationFactoryClientOptions
+            { AllowAutoRedirect = false, BaseAddress = new Uri(SiteOrigin) });
+        using var first = NewClient();
+        using var second = NewClient();
+        async Task<HttpResponseMessage> CallAsync(HttpClient http)
         {
-            host.Base.Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri(SiteOrigin) }),
-            host.Base.Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri(SiteOrigin) })
-        };
-        async Task<int> CallAsync(HttpClient http)
-        {
-            var request = new HttpRequestMessage(HttpMethod.Post, "/api/me/password/setup")
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/me/password/setup")
             {
                 Content = JsonContent.Create(new { newPassword = NewPassword })
             };
             request.Headers.Add("X-CSRF-TOKEN", csrf);
             request.Headers.TryAddWithoutValidation("Cookie", cookies);
             request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
-            using var response = await http.SendAsync(request);
-            return (int)response.StatusCode;
+            return await http.SendAsync(request);
         }
 
-        var results = await Task.WhenAll(CallAsync(clients[0]), CallAsync(clients[1]));
-        Assert.Contains(204, results);
-        Assert.All(results, code => Assert.InRange(code, 204, 400));
+        await using (var before = await host.Base.OpenDbAsync())
+        {
+            var initial = await before.Users.SingleAsync();
+            Assert.Equal(1, initial.Version);
+            Assert.Null(initial.PasswordHash);
+            Assert.Equal(1, await before.AuthSessions.CountAsync());
+        }
+        var results = await Task.WhenAll(CallAsync(first), CallAsync(second));
+        using var left = results[0];
+        using var right = results[1];
 
+        // Sau commit, một request mới bị chặn trước action, khác hai request đã qua gate.
+        using var late = await host.SendAsync(HttpMethod.Post, "/api/me/password/setup",
+            new { newPassword = NewPassword });
         await using var db = await host.Base.OpenDbAsync();
         var user = await db.Users.SingleAsync();
         Assert.NotNull(user.PasswordHash);
+        Assert.Equal(Microsoft.AspNetCore.Identity.PasswordVerificationResult.Success,
+            new Microsoft.AspNetCore.Identity.PasswordHasher<AppUser>().VerifyHashedPassword(user, user.PasswordHash, NewPassword));
         Assert.Equal(2, user.Version);
+        Assert.True(user.IsActive && user.EmailConfirmed);
+        Assert.Null(user.DeletedAt);
+        Assert.Equal(Role.UserId, user.RoleId);
+        Assert.Equal(user.Id, (await db.ExternalLogins.SingleAsync()).UserId);
+        Assert.False(await db.EmailVerifications.AnyAsync());
         Assert.Equal(0, await db.AuthSessions.CountAsync());
+
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.NoContent);
+        var rejected = Assert.Single(results, r => r.StatusCode == HttpStatusCode.BadRequest);
+        Assert.Contains((await JsonAsync(rejected)).GetProperty("code").GetString(),
+            new[] { "proof_invalid", "setup_failed" });
+        Assert.Equal(HttpStatusCode.Unauthorized, late.StatusCode);
+        Assert.Equal("session_invalid", (await JsonAsync(late)).GetProperty("code").GetString());
     }
 }
