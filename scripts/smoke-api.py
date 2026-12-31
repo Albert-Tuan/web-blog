@@ -15,6 +15,10 @@ import time
 import urllib.error
 import urllib.request
 
+from integration.legacy import legacy_flow, legacy_hash
+from integration.migration import audit
+from integration.workflows import workflows
+
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / 'backend/WebBlog.Api'
 DOTNET = shutil.which('dotnet')
@@ -23,35 +27,31 @@ if not DOTNET:
 
 
 def run(*args, env=None):
-    subprocess.run([DOTNET, *args], cwd=ROOT, env=env, check=True)
+    subprocess.run([DOTNET, *args], cwd=ROOT, env=env, check=True, timeout=120)
 
 
 run('tool', 'restore')
 run('build', str(PROJECT))
-run('ef', 'migrations', 'has-pending-model-changes', '--project', str(PROJECT), '--no-build')
 with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
     database = f'{temporary}/test.db'
     outbox = f'{temporary}/mail'
     env = dict(os.environ, ConnectionStrings__BlogDatabase=f'Data Source={database};Pooling=False',
-               TestingMail__OutboxDir=outbox)
+               TestingMail__OutboxDir=outbox, DOTNET_ENVIRONMENT='Testing',
+               ASPNETCORE_ENVIRONMENT='Testing', Logging__LogLevel__Default='Warning')
+    run('ef', 'migrations', 'has-pending-model-changes', '--project', str(PROJECT), '--no-build', env=env)
     run('ef', 'database', 'update', '20261103063046_AddUsersSessionsAndPostOwnership', '--project', str(PROJECT), '--no-build', env=env)
-    # An existing user's article must survive upgrading the previous exercise's database.
-    with sqlite3.connect(database) as db:
-        db.execute('INSERT INTO Users (NormalizedEmail,Email,PasswordHash,CreatedAt) VALUES (?,?,?,?)',
-                   ('LEGACY@EXAMPLE.COM','legacy@example.com','legacy-hash-placeholder','2025-01-01 00:00:00'))
-
-        db.execute('INSERT INTO Posts (Title,Excerpt,Content,Author,PublishedAt,Tags,AuthorId) VALUES (?,?,?,?,?,?,?)',
-                   ('Legacy article', 'Keep me', '<p>Old data</p>', 'Legacy author', '2025-01-01 00:00:00', '["Legacy"]', 1))
-        db.execute("INSERT INTO AuthSessions (Id,UserId,ExpiresAt) VALUES ('legacy-session',1,'2026-01-01 00:00:00')")
-    run('ef', 'database', 'update', '--project', str(PROJECT), '--no-build', env=env)
-    run('ef', 'database', 'update', '--project', str(PROJECT), '--no-build', env=env)
+    password = 'My long test passphrase 2026!'
+    fixture_hash = legacy_hash(DOTNET, temporary, password)
+    violations = audit(PROJECT, database, env, run, fixture_hash)
+    admin_email = 'audit-admin@example.test'
+    run(str(PROJECT / 'bin/Debug/net10.0/WebBlog.Api.dll'), '--task', 'bootstrap-admin',
+        env=dict(env, BootstrapAdmin__Email=admin_email, BootstrapAdmin__Password=password))
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
     base = f'http://127.0.0.1:{port}'
     process = None
     checks = 0
-    password = 'My long test passphrase 2026!'
 
     class Client:
         def __init__(self, jar=None):
@@ -72,7 +72,8 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
                 response = error
             raw = response.read()
             expected = (expected,) if isinstance(expected, int) else expected
-            assert response.status in expected, (method, path, response.status, raw)
+            assert response.status in expected, (method, path, response.status, expected)
+            self.last_status = response.status
             checks += 1
             result = json.loads(raw) if raw else None
             return result, response.headers
@@ -100,11 +101,12 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
                 process.kill()
                 process.wait()
 
-    def start(limit=100):
+    def start(limit=100, path=database):
         global process
         process = subprocess.Popen(
             [DOTNET, str(PROJECT / 'bin/Debug/net10.0/WebBlog.Api.dll')], cwd=PROJECT,
-            env=dict(env, ASPNETCORE_ENVIRONMENT='Testing', ASPNETCORE_URLS=base, Auth__RequestsPerMinute=str(limit)),
+            env=dict(env, ConnectionStrings__BlogDatabase=f'Data Source={path};Pooling=False',
+                     ASPNETCORE_ENVIRONMENT='Testing', ASPNETCORE_URLS=base, Auth__RequestsPerMinute=str(limit)),
             stdout=log, stderr=subprocess.STDOUT,
         )
         deadline = time.monotonic() + 30
@@ -123,20 +125,15 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
         try:
             start()
             guest = Client()
+            for status in ('live', 'ready'):
+                assert guest.request('GET', '/api/health/' + status)[0]['status'] == status
+            print('MIG-07 health PASS')
             posts, _ = guest.request('GET', '/api/posts')
             assert len(posts) == 9 and posts[0]['title'] == 'Legacy article'
-            assert posts[0]['authorId'] == 1 and posts[0]['publishedAt'].endswith('Z')
+            assert posts[0]['authorId'] == 17 and posts[0]['publishedAt'].endswith('Z')
             guest.request('GET', '/api/auth/me', expected=401)
-            # BUG-15: F0 legacy account không có bằng chứng xác minh → EmailConfirmed=0,
-            # chưa đăng nhập được; resend + verify mở khóa thành công.
-            with sqlite3.connect(database) as db:
-                assert db.execute('SELECT EmailConfirmed FROM Users WHERE Id=1').fetchone()[0] == 0
-            legacy = Client()
-            legacy.request('POST', '/api/auth/resend-verification', {'email':'legacy@example.com'}, expected=202)
-            legacy.request('POST', '/api/auth/verify-email', {'token': verification_token('legacy@example.com')}, expected=204)
-            with sqlite3.connect(database) as db:
-                assert db.execute('SELECT EmailConfirmed FROM Users WHERE Id=1').fetchone()[0] == 1
             payload = dict(title='HTTP test', excerpt='Summary', content='<p>Content</p>', tags=[' Test ', 'test', 'SQLite'])
+            legacy_flow(Client, verification_token, database, start, stop, password, payload, posts[0], violations)
             guest.request('POST', '/api/posts', payload, expected=401)
             guest.request('POST', '/api/auth/register', {'email':'a@example.com','displayName':'A','password':password}, expected=400, csrf=False)
             guest.request('POST', '/api/auth/login', {'email':'a@example.com','password':password}, expected=400, csrf=False)
@@ -151,8 +148,11 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             assert register_body['verificationRequired'] is True and register_body['resendAfterSeconds'] == 60
             assert not any(c.name == 'WebBlog.Auth' for c in alice.jar)  # P2: 202 không cấp phiên
             alice.request('GET', '/api/auth/me', expected=401)
-            alice.request('POST', '/api/auth/login', {'email':'alice@example.com','password':password}, expected=403)
-            alice.request('POST', '/api/auth/verify-email', {'token': verification_token('Alice@example.com')}, expected=204)
+            pending, _ = alice.request("POST", "/api/auth/login", dict(email="alice@example.com", password=password), expected=403)
+            assert pending["code"] == "email_unconfirmed"
+            proof = {'token': verification_token('Alice@example.com')}
+            alice.request('POST', '/api/auth/verify-email', proof, expected=204)
+            assert alice.request('POST', '/api/auth/verify-email', proof, expected=400)[0]['code'] == 'verification_invalid'
             user, headers = alice.request('POST', '/api/auth/login',
                 {'email':'alice@example.com','password':password}, expected=200)
             assert set(user) == {'id','email','displayName','role','createdAt','emailConfirmed','hasPassword'}
@@ -170,11 +170,12 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
                 {'email':'ALICE@EXAMPLE.COM','displayName':'Khác','password':password}, expected=409)
             wrong, _ = guest.request('POST', '/api/auth/login', {'email':'alice@example.com','password':'wrong password'}, expected=401)
             missing, _ = guest.request('POST', '/api/auth/login', {'email':'missing@example.com','password':'wrong password'}, expected=401)
+            assert wrong["code"] == missing["code"] == "invalid_credentials"
             assert wrong['title'] == missing['title'] == 'Email hoặc mật khẩu không đúng.'
             with sqlite3.connect(database) as db:
                 hashed, = db.execute('SELECT PasswordHash FROM Users WHERE Id=?', (user['id'],)).fetchone()
                 assert hashed != password and len(hashed) > 60
-                assert db.execute("SELECT count(*) FROM AuthSessions WHERE Id='legacy-session'").fetchone()[0] == 0  # legacy session thu hồi một lần
+                assert db.execute("SELECT count(*) FROM AuthSessions WHERE Id LIKE 'legacy-%'").fetchone()[0] == 0  # legacy session thu hồi một lần
             # Registration race: DB unique index is the final arbiter.
             def race(_):
                 client = Client()
@@ -195,9 +196,11 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             assert created['tags'] == ['Test', 'SQLite'] and headers['Location'].endswith(f'/api/posts/{post_id}')
             loaded, _ = guest.request('GET', f'/api/posts/{post_id}')
             assert loaded == created
+            assert created in guest.request('GET', '/api/posts')[0]
             bob.request('PUT', f'/api/posts/{post_id}', payload, expected=403)
             bob.request('DELETE', f'/api/posts/{post_id}', expected=403)
-            alice.request('PUT', '/api/posts/2', payload, expected=403)  # Seed articles have no owner.
+            seed_id = next(p['id'] for p in posts if p['authorId'] is None)
+            alice.request('PUT', f'/api/posts/{seed_id}', payload, expected=403)
             alice.request('POST', '/api/posts', payload, expected=400, csrf=False)
             alice.request('PUT', f'/api/posts/{post_id}', payload, expected=400, csrf=False)
             alice.request('DELETE', f'/api/posts/{post_id}', expected=400, csrf=False)
@@ -234,9 +237,14 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             alice.request('GET', '/api/auth/me')
             loaded, _ = guest.request('GET', f'/api/posts/{post_id}')
             assert loaded['title'] == 'Updated'
+            assert loaded['authorId'] == user['id']
             with sqlite3.connect(database) as db:
                 db.execute("UPDATE AuthSessions SET ExpiresAt='2000-01-01 00:00:00' WHERE UserId=?", (other['id'],))
             bob.request('GET', '/api/auth/me', expected=401)
+            bob.request("POST", "/api/auth/login", dict(email=other["email"], password=password))
+            workflows(Client, verification_token, admin_email, password, alice, bob, other, post_id, payload, base, database, Path(outbox))
+            changed_emails = [p.read_text() for p in Path(outbox).glob('password-changed-*.txt')]
+            assert changed_emails.count(other['email']) == 1, 'Expected one Testing reset notification for Bob'
             alice.request('DELETE', f'/api/posts/{post_id}', expected=204)
             guest.request('GET', f'/api/posts/{post_id}', expected=404)
             alice.request('DELETE', f'/api/posts/{post_id}', expected=404)
@@ -248,18 +256,18 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             for _ in range(3):
                 guest.request('POST', '/api/auth/login', {'email':'missing@example.com','password':password}, expected=401)
             guest.request('POST', '/api/auth/login', {'email':'missing@example.com','password':password}, expected=429)
-        except Exception:
-            log.flush()
-            log.seek(0)
-            print(log.read())
-            raise
         finally:
             stop()
     # Kiểm chứng idempotent và bảo toàn dữ liệu legacy sau một lần chạy lại migration.
     run('ef', 'database', 'update', '--project', str(PROJECT), '--no-build', env=env)
     with sqlite3.connect(database) as db:
-        assert db.execute('SELECT PasswordHash FROM Users WHERE Email=?', ('legacy@example.com',)).fetchone()[0] == 'legacy-hash-placeholder'
-        assert db.execute('SELECT DisplayName FROM Users WHERE Id=1').fetchone()[0] == 'Thành viên 1'
-        assert db.execute('SELECT AuthorId FROM Posts WHERE Title=?', ('Legacy article',)).fetchone()[0] == 1
-        assert db.execute('SELECT count(*) FROM AuthSessions WHERE Id=?', ('legacy-session',)).fetchone()[0] == 0
+        preserved = db.execute('SELECT Id, PasswordHash FROM Users WHERE Email=?',
+                               ('Legacy@example.com',)).fetchone()
+        assert preserved == (17, fixture_hash), 'Legacy ID or password hash changed'
+        assert db.execute('SELECT DisplayName FROM Users WHERE Id=17').fetchone()[0] == 'Thành viên 17'
+        assert db.execute('SELECT AuthorId FROM Posts WHERE Title=?', ('Legacy article',)).fetchone()[0] == 17
+        assert db.execute('SELECT count(*) FROM AuthSessions WHERE Id=?', ('legacy-17',)).fetchone()[0] == 0
+    print(f"Completed {checks} HTTP checks")
+    if violations:
+        raise AssertionError("; ".join(violations))
     print(f'PASS: {checks} HTTP requests checked; auth, hashing, duplicate/race, sessions, ownership, CSRF, CORS, rate limit, migration upgrade/idempotency and old data preservation.')

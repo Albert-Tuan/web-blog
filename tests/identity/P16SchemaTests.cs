@@ -410,13 +410,13 @@ public sealed class P16SchemaTests
     // ---------- P16-14 EnsureCreated vs migration ----------
 
     [Fact]
-    public async Task P16_14_migration_snapshot_does_not_yet_contain_the_identity_model()
+    public async Task P16_14_EnsureCreated_has_user_checks_while_historical_F0_migration_requires_password_without_checks()
     {
         await using var db = await OpenAsync(); // EnsureCreated từ model: có CHECK.
         var ensureCreatedChecks = CountCheckConstraints(await TableSqlAsync(db, "Users"));
         Assert.Equal(10, ensureCreatedChecks);
 
-        // Migration hiện có (chỉ đọc từ file) chưa có CHECK và còn Users 5 cột cũ.
+        // Chỉ đọc mã migration F0 lịch sử. Không chạy EF migrate hay kiểm snapshot hiện hành.
         var migration = await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "backend/WebBlog.Api/Migrations/20261103063046_AddUsersSessionsAndPostOwnership.cs"));
         Assert.DoesNotContain("CHECK", migration);
         Assert.Contains("PasswordHash = table.Column<string>(type: \"TEXT\", nullable: false)", migration);

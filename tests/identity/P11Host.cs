@@ -45,13 +45,14 @@ internal sealed class P11Host : IAsyncDisposable
     private readonly string database = Path.Combine(Path.GetTempPath(), $"p11-api-{Guid.NewGuid():N}.db");
     public string DatabasePath => database;
 
+    private readonly WebApplicationFactory<Program> rootFactory = new();
     public WebApplicationFactory<Program> Factory { get; set; } = null!;
     public HttpClient Client { get; private set; } = null!;
 
     public async Task<P11Host> StartAsync(bool failMail = false)
     {
         Mail.Fail = failMail;
-        Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        Factory = rootFactory.WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
             builder.UseSetting("Logging:LogLevel:Microsoft.AspNetCore", "Information");
@@ -111,8 +112,16 @@ internal sealed class P11Host : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (Client is not null) Client.Dispose();
-        if (Factory is not null) await Factory.DisposeAsync();
-        if (File.Exists(database)) File.Delete(database);
+        try
+        {
+            // Factory gốc sở hữu factory con và các client do chúng tạo.
+            await rootFactory.DisposeAsync();
+        }
+        finally
+        {
+            File.Delete(database);
+            File.Delete(database + "-wal");
+            File.Delete(database + "-shm");
+        }
     }
 }

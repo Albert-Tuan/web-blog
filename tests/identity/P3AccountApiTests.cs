@@ -267,7 +267,7 @@ public sealed class P3AccountApiTests
     }
 
     [Fact]
-    public async Task Bootstrap_admin_cli_is_idempotent_and_sends_verification_to_configured_email()
+    public async Task Bootstrap_admin_service_is_idempotent_and_sends_verification_to_configured_email()
     {
         var adminEmail = $"cli-admin-{Guid.NewGuid():N}@example.test";
         var password = "Mật khẩu Admin cực mạnh 2026!";
