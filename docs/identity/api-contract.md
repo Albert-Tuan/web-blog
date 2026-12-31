@@ -78,7 +78,7 @@ URL site `/admin/login` (layout site) khác **POST** `/api/auth/admin-login` (AP
 | Tình huống | HTTP | `code` | Ghi chú |
 |---|---|---|---|
 | Sai mật khẩu | 401 | `invalid_credentials` | Cùng title chung |
-| Email không tồn tại | 401 | `invalid_credentials` | Cùng title, cùng thời gian phản hồi nhờ dummy hash |
+| Email không tồn tại | 401 | `invalid_credentials` | Cùng title, có dùng dummy hash. Không bảo đảm thời gian phản hồi bằng nhau |
 | Tài khoản bị khóa (`IsActive=false`) | 401 | `invalid_credentials` | Cùng thông báo chung |
 | Tài khoản đã xóa mềm (`DeletedAt`) | 401 | `invalid_credentials` | Cùng thông báo chung |
 | Mật khẩu đúng, email chưa xác nhận | 403 | `email_unconfirmed` | **Chỉ** khi tài khoản hoạt động, chưa xóa |
