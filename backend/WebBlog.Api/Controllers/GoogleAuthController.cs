@@ -95,8 +95,11 @@ public class GoogleAuthController(
         [FromQuery] string? name = null, CancellationToken ct = default)
     {
         var target = SiteCallback;
-        if (!string.IsNullOrEmpty(error)) return Redirect(QueryHelpers.AddQueryString(target,
-            new Dictionary<string, string?> { ["error"] = error is "access_denied" or "cancelled" ? "cancelled" : "provider_error" }));
+        if (!string.IsNullOrEmpty(error))
+        {
+            var publicError = error is "access_denied" or "cancelled" ? "cancelled" : "provider_error";
+            return Redirect(QueryHelpers.AddQueryString(target, new Dictionary<string, string?> { ["error"] = publicError }));
+        }
 
         // Kết quả chỉ được chấp nhận nếu đến từ handler/scheme Google đã xác minh (AuthenticationProperties đính kèm)
         // hoặc từ test provider đã đăng ký trong Testing và khớp correlation nonce.
@@ -114,8 +117,10 @@ public class GoogleAuthController(
             // Xóa cookie tạm ngay sau khi đọc để không tái sử dụng correlation.
             await HttpContext.SignOutAsync(IdentityModule.TemporaryCookieScheme);
             var proof = GoogleProof.Consume(HttpContext, nonce, purpose, sessionId, userId, time.GetUtcNow().UtcDateTime);
-            if (proof is null) return Redirect(QueryHelpers.AddQueryString(SiteCallback, new Dictionary<string, string?> { ["error"] = "proof_missing" }));
-            if (proof is null || proof.Audience != audience)
+            if (proof is null)
+                return Redirect(QueryHelpers.AddQueryString(SiteCallback,
+                    new Dictionary<string, string?> { ["error"] = "proof_expired" }));
+            if (proof.Audience != audience)
                 return Redirect(QueryHelpers.AddQueryString(target, new Dictionary<string, string?> { ["error"] = "invalid_state" }));
 
             if (purpose == "link")
@@ -127,9 +132,10 @@ public class GoogleAuthController(
                     new Dictionary<string, string?> { ["linked"] = result.Succeeded ? "ok" : result.Code.ToString() }));
             }
 
+            // Không đưa subject của proof hay provider vào URL/body/log: chỉ trả mã lỗi công khai.
             if (proof.Subject != identity.Subject)
-                return Redirect(QueryHelpers.AddQueryString(SiteCallback, new Dictionary<string, string?> {
-                    ["error"] = "subject_mismatch", ["expected"] = proof.Subject ?? "", ["actual"] = identity.Subject ?? "" }));
+                return Redirect(QueryHelpers.AddQueryString(SiteCallback,
+                    new Dictionary<string, string?> { ["error"] = "subject_mismatch" }));
             HttpContext.Session.SetString("GoogleSetupProof", $"{userId}|{sessionId}|{identity.Subject}|{time.GetUtcNow().UtcDateTime.AddMinutes(5):O}|{nonce}");
             return Redirect(SpaBase + "/account?setup=1");
         }
@@ -234,16 +240,9 @@ public class GoogleAuthController(
         var linked = db.ExternalLogins.AsNoTracking().SingleOrDefault(l => l.UserId == userId && l.Provider == GoogleAccountService.Provider);
         if (linked is null) return CodeProblem(400, "not_linked", "Tài khoản chưa liên kết Google.");
 
-        var nonce = GoogleProof.Issue(HttpContext, "set-password", "site", linked.Subject, "/account",
+        // Start() lấy purpose/nonce/subject từ pending proof của phiên hiện tại khi gắn vào state.
+        GoogleProof.Issue(HttpContext, "set-password", "site", linked.Subject, "/account",
             time.GetUtcNow().UtcDateTime);
-        var properties = new AuthenticationProperties
-        {
-            RedirectUri = Url.Action(nameof(Complete), "GoogleAuth", new { audience = "site" }) ?? "/api/auth/google/complete"
-        };
-        properties.Items[GoogleProofEvents.AudienceKey] = "site";
-        properties.Items[GoogleProofEvents.PurposeKey] = "set-password";
-        properties.Items[GoogleProofEvents.NonceKey] = nonce;
-        properties.Items[GoogleProofEvents.ReturnUrlKey] = "/account";
         return Ok(new { startUrl = Url.Action(nameof(Start), "GoogleAuth", new { audience = "site" }) });
     }
 
@@ -258,6 +257,7 @@ public class GoogleAuthController(
         if (fields is null || fields.Length != 5 || !int.TryParse(fields[0], out var proofUserId)
             || proofUserId != userId || fields[1] != sessionId
             || !DateTime.TryParse(fields[3], null, System.Globalization.DateTimeStyles.RoundtripKind, out var expires)
+            || expires.Kind != DateTimeKind.Utc
             || time.GetUtcNow().UtcDateTime >= expires)
             return CodeProblem(400, "proof_invalid", "Phiên xác minh Google đã hết hạn hoặc không hợp lệ.");
 

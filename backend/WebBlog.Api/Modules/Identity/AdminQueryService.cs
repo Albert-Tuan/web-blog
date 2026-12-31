@@ -115,11 +115,11 @@ public static class AdminQueryService
             _ => baseRows.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id),
         };
 
-        var raw = await ordered.Skip((q.Page - 1) * q.PageSize).Take(q.PageSize).ToListAsync(ct);
+        // TryPage đã chặn offset > int.MaxValue; SafeSkip giữ an toàn cho caller trực tiếp.
+        var raw = await ordered.Skip(SafeSkip(q.Page, q.PageSize)).Take(q.PageSize).ToListAsync(ct);
         var items = raw.Select(x => new AdminUserListItem(x.Id, x.DisplayName, x.Email, x.RoleCode,
             x.IsActive, x.EmailConfirmed, x.HasPassword, x.CreatedAt, x.UpdatedAt, x.Version)).ToList();
-        return new PageResult<AdminUserListItem>(items, q.Page, q.PageSize, total,
-            total == 0 ? 0 : (total + q.PageSize - 1) / q.PageSize);
+        return new PageResult<AdminUserListItem>(items, q.Page, q.PageSize, total, TotalPages(total, q.PageSize));
     }
 
     public static async Task<PageResult<RoleSummary>> RolesAsync(BlogDbContext db, RoleQuery q, CancellationToken ct)
@@ -143,10 +143,9 @@ public static class AdminQueryService
             _ => baseRows.OrderBy(x => x.Code).ThenBy(x => x.Id),
         };
 
-        var raw = await ordered.Skip((q.Page - 1) * q.PageSize).Take(q.PageSize).ToListAsync(ct);
+        var raw = await ordered.Skip(SafeSkip(q.Page, q.PageSize)).Take(q.PageSize).ToListAsync(ct);
         var items = raw.Select(x => new RoleSummary(x.Id, x.Code, x.Description, x.IsSystem, x.MemberCount)).ToList();
-        return new PageResult<RoleSummary>(items, q.Page, q.PageSize, total,
-            total == 0 ? 0 : (total + q.PageSize - 1) / q.PageSize);
+        return new PageResult<RoleSummary>(items, q.Page, q.PageSize, total, TotalPages(total, q.PageSize));
     }
 
     private static bool TryPage(IQueryCollection query, out int page, out int pageSize, out BadQuery? bad)
@@ -161,8 +160,16 @@ public static class AdminQueryService
             if (!int.TryParse(ps.ToString(), out pageSize) || pageSize < 1 || pageSize > MaxPageSize)
             { bad = new BadQuery("pageSize"); return false; }
         }
+        // Tính offset bằng long để không overflow Int32 (wrap âm / OverflowException 500).
+        if (((long)page - 1) * pageSize > int.MaxValue) { bad = new BadQuery("page"); return false; }
         return true;
     }
+
+    private static int SafeSkip(int page, int pageSize) =>
+        (int)Math.Min(((long)page - 1) * pageSize, int.MaxValue);
+
+    private static int TotalPages(int total, int pageSize) =>
+        total == 0 ? 0 : (int)(((long)total + pageSize - 1) / pageSize);
 
     private static bool TrySort(IQueryCollection query, string[] allowed, string defaultBy, string defaultOrder,
         out string sortBy, out string sortOrder, out BadQuery? bad)
