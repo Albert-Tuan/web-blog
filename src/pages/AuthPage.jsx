@@ -25,7 +25,11 @@ export default function AuthPage({ mode }) {
   const [pendingEmail, setPendingEmail] = useState('');
   const [resendMessage, setResendMessage] = useState('');
   const [googleEnabled, setGoogleEnabled] = useState(null);
-  const [googleMessage, setGoogleMessage] = useState('');
+  const [googleMessage, setGoogleMessage] = useState(location.state?.googleMessage || '');
+
+  useEffect(() => {
+    if (location.state?.googleMessage) setGoogleMessage(location.state.googleMessage);
+  }, [location.state?.googleMessage]);
 
   useEffect(() => {
     if (registering || pendingEmail) return;
@@ -123,6 +127,7 @@ export default function AuthPage({ mode }) {
                   <span className="dd-google-status">Không lưu access token của Google trên trình duyệt.</span>
                 </div>}
             {googleMessage && <p role="alert" className="api-error">{googleMessage}</p>}
+          {location.state?.googleNotice && <p role="status" className="dd-state">{location.state.googleNotice}</p>}
           </div>}
           <p>{registering ? 'Đã có tài khoản? ' : 'Chưa có tài khoản? '}
             <Link to={registering ? '/login' : '/register'} state={{ from: destination }}>{registering ? 'Đăng nhập' : 'Đăng ký'}</Link>

@@ -214,7 +214,13 @@ export default function AdminUsersPage({ onlyAdmin = false }) {
       } else if (dialog.kind === 'role') {
         await adminApi.setRole(target.id, { role: form.role, version: Number(target.version) });
       } else if (dialog.kind === 'password') {
-        await adminApi.resetAdminPassword(target.id, { newPassword: form.newPassword, version: Number(target.version) });
+        const response = await adminApi.resetAdminPassword(target.id, { newPassword: form.newPassword, version: Number(target.version) });
+        const warning = response?.data?.warning;
+        if (warning === 'password_changed_mail_unavailable') {
+          setDialog(null); refresh(); setNoticeKey(requestKey);
+          setNotice('Đã đổi mật khẩu và thu hồi phiên, nhưng không gửi được email thông báo. Vui lòng báo cho người dùng qua kênh khác.');
+          return;
+        }
       }
       setDialog(null); refresh(); setNoticeKey(requestKey); setNotice('Thao tác đã được thực hiện.');
     };

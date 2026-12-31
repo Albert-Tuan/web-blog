@@ -76,6 +76,8 @@ const string DefaultSubject = "google-e2e-sub";
 const string DefaultEmail = "google.e2e@example.test";
 string testSubject = DefaultSubject;
 string testEmail = DefaultEmail;
+bool failToken = false;
+bool cancelAuth = false;
 while (true) {
   HttpListenerContext ctx;
   try { ctx = await listener.GetContextAsync(); } catch { break; }
@@ -88,6 +90,18 @@ while (true) {
         ctx.Response.Close();
         return;
       }
+      if (ctx.Request.Url.AbsolutePath == "/set-fail-token") {
+        lock (DefaultSubject) { failToken = q["value"] == "1"; }
+        ctx.Response.StatusCode = 200;
+        ctx.Response.Close();
+        return;
+      }
+      if (ctx.Request.Url.AbsolutePath == "/set-cancel") {
+        lock (DefaultSubject) { cancelAuth = q["value"] == "1"; }
+        ctx.Response.StatusCode = 200;
+        ctx.Response.Close();
+        return;
+      }
       if (ctx.Request.Url.AbsolutePath == "/set-email") {
         lock (DefaultSubject) { testEmail = q["value"] ?? "google.e2e@example.test"; }
         ctx.Response.StatusCode = 200;
@@ -95,12 +109,28 @@ while (true) {
         return;
       }
       if (ctx.Request.Url.AbsolutePath == "/authorize") {
+        bool cancel;
+        lock (DefaultSubject) { cancel = cancelAuth; }
+        if (cancel) {
+          ctx.Response.Redirect(q["redirect_uri"] + "?error=access_denied&state=" + Uri.EscapeDataString(q["state"] ?? ""));
+          return;
+        }
         string subject;
         lock (DefaultSubject) { subject = testSubject; }
         Console.Error.WriteLine("AUTHORIZE_SUB " + subject);
         ctx.Response.Headers["X-Test-Google-Sub"] = subject;
         ctx.Response.Redirect(q["redirect_uri"] + "?code=" + Uri.EscapeDataString(subject) + "&state=" + Uri.EscapeDataString(q["state"] ?? ""));
       } else if (ctx.Request.Url.AbsolutePath == "/token") {
+        bool shouldFail;
+        lock (DefaultSubject) { shouldFail = failToken; }
+        if (shouldFail) {
+          ctx.Response.StatusCode = 400;
+          ctx.Response.ContentType = "application/json";
+          var err = System.Text.Encoding.UTF8.GetBytes("{\"error\":\"invalid_grant\"}");
+          ctx.Response.ContentLength64 = err.Length;
+          ctx.Response.OutputStream.Write(err);
+          return;
+        }
         ctx.Response.ContentType = "application/json";
         var body = new System.IO.StreamReader(ctx.Request.InputStream).ReadToEnd();
         string fallback;
@@ -179,6 +209,9 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react(), {
+    name: 'react-dedupe-for-e2e',
+    config() { return { resolve: { alias: { react: '${root}/node_modules/react' } } }; },
+  }, {
     name: 'google-callback-bridge',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
@@ -192,11 +225,12 @@ export default defineConfig({
       });
     }
   }],
-  server: { port: ${webPort}, strictPort: true, proxy: { '/api': { target: '${api}', changeOrigin: false } } },
+  server: { port: ${webPort}, strictPort: true, watch: { ignored: ['**/vite.e2e.config.mjs'] }, proxy: { '/api': { target: '${api}', changeOrigin: false } } },
 });
 `);
-    processes.push(start(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--config', viteConfig, '--host', '127.0.0.1', '--port', `${webPort}`, '--strictPort'], {
-      cwd: root, stdio: 'ignore', env: { ...process.env, VITE_API_BASE_URL: `${api}/api` },
+    const viteLogFd = openSync('/tmp/tv1-repair/vite-e2e.log', 'a');
+    processes.push(start(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--config', viteConfig, '--bypass-lock', '--host', '127.0.0.1', '--port', `${webPort}`, '--strictPort'], {
+      cwd: root, stdio: ['ignore', viteLogFd, viteLogFd], env: { ...process.env, VITE_API_BASE_URL: `${api}/api` },
     }));
 
     const spawnError = processes.map(process => process.spawnError).find(Boolean);
@@ -206,6 +240,14 @@ export default defineConfig({
     const died = processes.find(process => process.spawnError || process.child.exitCode !== null);
     if (died) throw died.spawnError ?? new Error(`Server thoát sớm (mã ${died.child.exitCode}).`);
     return { web, api, mailDir, database: path.join(temporary, 'test.db'), stop,
+      async setGoogleFailToken(enabled) {
+        const res = await fetch(`http://127.0.0.1:${providerPort}/set-fail-token?value=${enabled ? '1' : '0'}`);
+        if (!res.ok) throw new Error('Không đặt được trạng thái lỗi provider giả lập');
+      },
+      async setGoogleCancel(enabled) {
+        const res = await fetch(`http://127.0.0.1:${providerPort}/set-cancel?value=${enabled ? '1' : '0'}`);
+        if (!res.ok) throw new Error('Không đặt được trạng thái hủy provider giả lập');
+      },
       async setGoogleSubject(subject) {
         const res = await fetch(`http://127.0.0.1:${providerPort}/set-subject?value=${encodeURIComponent(subject)}`);
         if (!res.ok) throw new Error('Không đặt được subject provider giả lập');

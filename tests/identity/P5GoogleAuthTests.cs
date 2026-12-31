@@ -403,43 +403,4 @@ public class P5GoogleAuthTests
         Assert.Equal(0, await db.AuthSessions.CountAsync(s => s.UserId == me.Id));
     }
 
-    /// <summary>
-    /// Đọc proof đã lưu trong phiên thật của test host bằng ISessionStore (chỉ dành cho kiểm thử).
-    /// Không thêm endpoint hay cơ chế đọc proof vào production.
-    /// </summary>
-    private static async Task<string> ExtractProofAsync(GoogleHost host)
-    {
-        await using var scope = host.Factory.Services.CreateAsyncScope();
-        var cache = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>();
-        // .NET 10 DistributedMemoryCache → MemoryCache._coherentState._stringEntries.
-        var memCache = cache.GetType().GetField("_memCache",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(cache)
-            ?? throw new InvalidOperationException("Test session cache not found.");
-        var coherent = memCache.GetType().GetField("_coherentState",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(memCache);
-        var entries = coherent?.GetType().GetField("_stringEntries",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(coherent)
-            ?? throw new InvalidOperationException("Test session cache entries not found.");
-        if (entries is not System.Collections.IDictionary dictionary)
-            throw new InvalidOperationException("Test session cache entries type unsupported.");
-        foreach (System.Collections.DictionaryEntry entry in dictionary)
-        {
-            var value = entry.Value?.GetType().GetProperty("Value")?.GetValue(entry.Value);
-            var bytes = value as byte[];
-            if (bytes is null) continue;
-            var text = System.Text.Encoding.UTF8.GetString(bytes);
-            const string marker = "GoogleSetupProof";
-            var index = text.IndexOf(marker, StringComparison.Ordinal);
-            if (index >= 0)
-            {
-                // BINARYPROOF 1 byte length (0x6D = 109) rồi đến payload dạng "1|sessionId|subject|expires|nonce".
-                var start = text.IndexOf('|', index) - 1;
-                if (start < index) continue;
-                var fields = text[start..].Split('|');
-                if (fields.Length == 5 && fields[0].Length == 1 && char.IsDigit(fields[0][0]))
-                    return fields[4];
-            }
-        }
-        throw new InvalidOperationException("GoogleSetupProof not found in test session.");
-    }
 }

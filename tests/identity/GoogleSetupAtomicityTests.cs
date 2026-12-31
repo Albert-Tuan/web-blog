@@ -61,7 +61,7 @@ public class GoogleSetupAtomicityTests
         public FaultState Fault { get; } = new();
         public GoogleOAuthTestProvider Provider { get; } = new();
         public HttpClient Client { get; private set; } = null!;
-        public CookieContainer Cookies { get; } = new();
+        public CookieContainer Cookies { get; set; } = new();
 
         public async Task<Host> StartAsync(bool injectFault = false)
         {
@@ -91,7 +91,7 @@ public class GoogleSetupAtomicityTests
             await Base.StartAsync();
             Client = new HttpClient(new CookieHandler(
                 Base.Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri(SiteOrigin) }),
-                Cookies)) { BaseAddress = new Uri(SiteOrigin) };
+                () => Cookies)) { BaseAddress = new Uri(SiteOrigin) };
             return this;
         }
 
@@ -128,7 +128,7 @@ public class GoogleSetupAtomicityTests
         }
     }
 
-    private sealed class CookieHandler(HttpClient api, CookieContainer cookies) : HttpMessageHandler
+    private sealed class CookieHandler(HttpClient api, Func<CookieContainer> cookies) : HttpMessageHandler
     {
         private static readonly HttpClient Raw = new(new HttpClientHandler { AllowAutoRedirect = false });
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -141,14 +141,19 @@ public class GoogleSetupAtomicityTests
                 if (request.Headers.TryGetValues("X-CSRF-TOKEN", out var csrf))
                     forward.Headers.TryAddWithoutValidation("X-CSRF-TOKEN", string.Join(",", csrf));
                 forward.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
-                foreach (var cookie in cookies.GetCookies(new Uri(SiteOrigin)).Cast<Cookie>())
+                foreach (var cookie in cookies().GetCookies(new Uri(SiteOrigin)).Cast<Cookie>())
                     forward.Headers.TryAddWithoutValidation("Cookie", $"{cookie.Name}={cookie.Value}");
                 if (request.Content is not null) forward.Content = request.Content;
                 var response = await api.SendAsync(forward, HttpCompletionOption.ResponseHeadersRead, ct);
                 foreach (var raw in response.Headers.TryGetValues("Set-Cookie", out var values) ? values : [])
                 {
                     var pair = raw.Split(';', 2)[0].Split('=', 2);
-                    if (pair.Length == 2) cookies.Add(new Cookie(pair[0], pair[1], "/", "localhost"));
+                    if (pair.Length != 2) continue;
+                    // Cookie trùng tên (đặc biệt WebBlog.Csrf) phải được thay thế, không thêm bản sao cũ.
+                    var existing = cookies().GetCookies(new Uri(SiteOrigin)).Cast<Cookie>()
+                        .FirstOrDefault(c => c.Name == pair[0]);
+                    if (existing is not null) { existing.Value = pair[1]; existing.Expired = false; }
+                    else cookies().Add(new Cookie(pair[0], pair[1], "/", "localhost"));
                 }
                 return response;
             }
@@ -157,7 +162,7 @@ public class GoogleSetupAtomicityTests
             foreach (var raw in providerResponse.Headers.TryGetValues("Set-Cookie", out var values) ? values : [])
             {
                 var pair = raw.Split(';', 2)[0].Split('=', 2);
-                if (pair.Length == 2) cookies.Add(new Cookie(pair[0], pair[1], "/", "localhost"));
+                if (pair.Length == 2) cookies().Add(new Cookie(pair[0], pair[1], "/", "localhost"));
             }
             return providerResponse;
         }
@@ -205,7 +210,8 @@ public class GoogleSetupAtomicityTests
     [Fact]
     public async Task Revoke_failure_rolls_back_password_version_updated_at_and_session()
     {
-        await using var host = new Host();
+        var host = new Host();
+        await using var _ = host;
         await host.StartAsync(injectFault: true);
         await SeedGoogleOnlyAsync(host.Base);
         await SignInAsGoogleOnlyAsync(host);
@@ -213,11 +219,13 @@ public class GoogleSetupAtomicityTests
         using var complete = await host.RunOAuthAsync();
         Assert.Equal(HttpStatusCode.Redirect, complete.StatusCode);
         Assert.Equal("/account?setup=1", complete.Headers.Location!.OriginalString);
+        DateTime beforeUpdatedAt;
         await using (var db = await host.Base.OpenDbAsync())
         {
             var user = await db.Users.SingleAsync();
             Assert.Null(user.PasswordHash);
             Assert.Equal(1, user.Version);
+            beforeUpdatedAt = user.UpdatedAt;
         }
 
         host.Fault.Fail = true;
@@ -230,31 +238,34 @@ public class GoogleSetupAtomicityTests
         var after = await check.Users.SingleAsync();
         Assert.Null(after.PasswordHash);
         Assert.Equal(1, after.Version);
-        var updatedAt = after.UpdatedAt;
+        Assert.Equal(beforeUpdatedAt, after.UpdatedAt);
         Assert.Equal(1, await check.AuthSessions.CountAsync());
     }
 
     [Fact]
     public async Task Concurrent_setup_with_same_proof_commits_at_most_once()
     {
-        await using var host = new Host();
-        await host.StartAsync();
-        await SeedGoogleOnlyAsync(host.Base);
-        await SignInAsGoogleOnlyAsync(host);
-
-        using var complete = await host.RunOAuthAsync();
-        Assert.Equal(HttpStatusCode.Redirect, complete.StatusCode);
-        var cookies = string.Join("; ", host.Cookies.GetCookies(new Uri(SiteOrigin)).Cast<Cookie>().Select(c => $"{c.Name}={c.Value}"));
-        var csrf = (await host.Client.GetFromJsonAsync<Dictionary<string, string>>("/api/auth/csrf"))!["token"];
-
-        // Hai request scope độc lập, cùng cookie/proof, phát đồng thời qua WebApplicationFactory client.
-        var clients = new[]
+        // Mỗi vòng lặp dùng một Host hoàn toàn mới: cookie jar,proof và antiforgery sạch.
+        async Task<Host> NewSetupHostAsync()
         {
-            host.Base.Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri(SiteOrigin) }),
-            host.Base.Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri(SiteOrigin) })
-        };
-        async Task<int> CallAsync(HttpClient http)
+            var h = new Host();
+            await h.StartAsync();
+            await SeedGoogleOnlyAsync(h.Base);
+            await SignInAsGoogleOnlyAsync(h);
+            using var complete = await h.RunOAuthAsync();
+            Assert.Equal(HttpStatusCode.Redirect, complete.StatusCode);
+            return h;
+        }
+
+        async Task<(int Status, string Body)> CallAsync(Host h)
         {
+            using var csrfInit = await h.SendAsync(HttpMethod.Get, "/api/auth/csrf", null);
+            var csrf = (await csrfInit.Content.ReadFromJsonAsync<Dictionary<string, string>>())!["token"];
+            var cookies = string.Join("; ", h.Cookies.GetCookies(new Uri(SiteOrigin)).Cast<Cookie>().Select(c => $"{c.Name}={c.Value}"));
+            using var http = h.Base.Factory.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                AllowAutoRedirect = false, BaseAddress = new Uri(SiteOrigin)
+            });
             var request = new HttpRequestMessage(HttpMethod.Post, "/api/me/password/setup")
             {
                 Content = JsonContent.Create(new { newPassword = NewPassword })
@@ -263,17 +274,24 @@ public class GoogleSetupAtomicityTests
             request.Headers.TryAddWithoutValidation("Cookie", cookies);
             request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
             using var response = await http.SendAsync(request);
-            return (int)response.StatusCode;
+            return ((int)response.StatusCode, await response.Content.ReadAsStringAsync());
         }
 
-        var results = await Task.WhenAll(CallAsync(clients[0]), CallAsync(clients[1]));
-        Assert.Contains(204, results);
-        Assert.All(results, code => Assert.InRange(code, 204, 400));
+        for (var iteration = 0; iteration < 5; iteration++)
+        {
+            var host = await NewSetupHostAsync();
+            await using var _ = host;
+            var pair = await Task.WhenAll(CallAsync(host), CallAsync(host));
+            var codes = pair.Select(x => x.Status).ToArray();
+            Assert.True(codes.Count(code => code == 204) == 1, $"iter={iteration}: " + string.Join(", ", pair.Select(x => x.Status + ":" + x.Body)));
+            var rejected = pair.Single(x => x.Status != 204);
+            Assert.InRange(rejected.Status, 400, 401);
 
-        await using var db = await host.Base.OpenDbAsync();
-        var user = await db.Users.SingleAsync();
-        Assert.NotNull(user.PasswordHash);
-        Assert.Equal(2, user.Version);
-        Assert.Equal(0, await db.AuthSessions.CountAsync());
+            await using var db = await host.Base.OpenDbAsync();
+            var user = await db.Users.SingleAsync();
+            Assert.NotNull(user.PasswordHash);
+            Assert.Equal(2, user.Version);
+            Assert.Equal(0, await db.AuthSessions.CountAsync());
+        }
     }
 }

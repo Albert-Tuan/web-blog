@@ -39,6 +39,7 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
     with sqlite3.connect(database) as db:
         db.execute('INSERT INTO Users (NormalizedEmail,Email,PasswordHash,CreatedAt) VALUES (?,?,?,?)',
                    ('LEGACY@EXAMPLE.COM','legacy@example.com','legacy-hash-placeholder','2025-01-01 00:00:00'))
+
         db.execute('INSERT INTO Posts (Title,Excerpt,Content,Author,PublishedAt,Tags,AuthorId) VALUES (?,?,?,?,?,?,?)',
                    ('Legacy article', 'Keep me', '<p>Old data</p>', 'Legacy author', '2025-01-01 00:00:00', '["Legacy"]', 1))
         db.execute("INSERT INTO AuthSessions (Id,UserId,ExpiresAt) VALUES ('legacy-session',1,'2026-01-01 00:00:00')")
@@ -126,6 +127,15 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             assert len(posts) == 9 and posts[0]['title'] == 'Legacy article'
             assert posts[0]['authorId'] == 1 and posts[0]['publishedAt'].endswith('Z')
             guest.request('GET', '/api/auth/me', expected=401)
+            # BUG-15: F0 legacy account không có bằng chứng xác minh → EmailConfirmed=0,
+            # chưa đăng nhập được; resend + verify mở khóa thành công.
+            with sqlite3.connect(database) as db:
+                assert db.execute('SELECT EmailConfirmed FROM Users WHERE Id=1').fetchone()[0] == 0
+            legacy = Client()
+            legacy.request('POST', '/api/auth/resend-verification', {'email':'legacy@example.com'}, expected=202)
+            legacy.request('POST', '/api/auth/verify-email', {'token': verification_token('legacy@example.com')}, expected=204)
+            with sqlite3.connect(database) as db:
+                assert db.execute('SELECT EmailConfirmed FROM Users WHERE Id=1').fetchone()[0] == 1
             payload = dict(title='HTTP test', excerpt='Summary', content='<p>Content</p>', tags=[' Test ', 'test', 'SQLite'])
             guest.request('POST', '/api/posts', payload, expected=401)
             guest.request('POST', '/api/auth/register', {'email':'a@example.com','displayName':'A','password':password}, expected=400, csrf=False)
@@ -248,7 +258,7 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
     # Kiểm chứng idempotent và bảo toàn dữ liệu legacy sau một lần chạy lại migration.
     run('ef', 'database', 'update', '--project', str(PROJECT), '--no-build', env=env)
     with sqlite3.connect(database) as db:
-        assert db.execute('SELECT PasswordHash FROM Users WHERE Id=1').fetchone()[0] == 'legacy-hash-placeholder'
+        assert db.execute('SELECT PasswordHash FROM Users WHERE Email=?', ('legacy@example.com',)).fetchone()[0] == 'legacy-hash-placeholder'
         assert db.execute('SELECT DisplayName FROM Users WHERE Id=1').fetchone()[0] == 'Thành viên 1'
         assert db.execute('SELECT AuthorId FROM Posts WHERE Title=?', ('Legacy article',)).fetchone()[0] == 1
         assert db.execute('SELECT count(*) FROM AuthSessions WHERE Id=?', ('legacy-session',)).fetchone()[0] == 0

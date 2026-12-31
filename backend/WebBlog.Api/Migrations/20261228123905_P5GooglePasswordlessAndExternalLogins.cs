@@ -59,8 +59,8 @@ namespace WebBlog.Api.Migrations
                 nullable: false,
                 defaultValue: false);
 
-            // Backfill legacy users: EmailConfirmed = true theo migration-handoff.
-            migrationBuilder.Sql("UPDATE \"Users\" SET \"EmailConfirmed\" = 1;");
+            // F0 legacy accounts không có bằng chứng xác minh email: mặc định false (cột đã ở false),
+            // bắt buộc xác nhận email qua resend/verify trước khi đăng nhập. Không tự đặt true.
 
             migrationBuilder.AddColumn<bool>(
                 name: "IsActive",
@@ -94,8 +94,9 @@ namespace WebBlog.Api.Migrations
                 nullable: false,
                 defaultValue: "");
 
-            // Backfill SearchText cho user cũ: SearchKey.From(DisplayName + " " + Email) theo contract.
-            // SQLite không có hàm normalize Unicode phức tạp; dùng DisplayName || ' ' || Email làm surrogate.
+            // Backfill SearchText tạm thời cho legacy rows; CLI --task backfill (C# IdentityBackfill)
+            // là nguồn chuẩn xác duy nhất theo AccountNormalization.BuildSearchText / SearchKey.From
+            // (NFC + Trim + UpperInvariant) cho mọi dữ liệu, kể cả NFD và khoảng trắng tổ hợp.
             migrationBuilder.Sql("UPDATE \"Users\" SET \"SearchText\" = \"DisplayName\" || ' ' || \"Email\" WHERE \"SearchText\" = '';");
 
             migrationBuilder.AddColumn<DateTime>(
