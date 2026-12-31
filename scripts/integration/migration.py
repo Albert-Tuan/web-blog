@@ -1,5 +1,6 @@
 """Exercise the official SQLite migration chain on disposable files."""
 from contextlib import closing
+from .constraints import check_writes
 import re
 import sqlite3
 
@@ -43,7 +44,7 @@ def schema(db, project):
     assert next(row[3] for row in db.execute('PRAGMA table_info(Users)') if row[1] == 'PasswordHash') == 0
 
 
-def audit(project, database, env, run):
+def audit(project, database, env, run, fixture_hash):
     def task(name, path):
         run(str(project / 'bin/Debug/net10.0/WebBlog.Api.dll'), '--task', name,
             env=dict(env, ConnectionStrings__BlogDatabase=f'Data Source={path};Pooling=False'))
@@ -52,22 +53,25 @@ def audit(project, database, env, run):
     task('migrate', fresh)
     with closing(sqlite3.connect(fresh)) as db:
         schema(db, project)
+        check_writes(db, 'fresh')
         assert not snapshot(db)['Users']
     print('MIG-01 PASS')
     with closing(sqlite3.connect(database)) as db, db:
         for uid, email in [(17, 'Legacy@example.com'), (308, 'second@example.test')]:
             db.execute('INSERT INTO Users(Id,Email,NormalizedEmail,PasswordHash,CreatedAt) VALUES(?,?,?,?,?)',
-                       (uid, email, email.upper(), f'fixture-{uid}', '2025-01-01 00:00:00'))
+                       (uid, email, email.upper(), fixture_hash, '2025-01-01 00:00:00'))
             db.execute("INSERT INTO AuthSessions(Id,UserId,ExpiresAt) VALUES(?,?,'2099-01-01 00:00:00')",
                        (f'legacy-{uid}', uid))
         db.execute("""INSERT INTO Posts(Title,Excerpt,Content,Author,PublishedAt,Tags,AuthorId)
-                      VALUES('Legacy article','Keep me','<p>Old data</p>','Legacy author','2025-01-01 00:00:00','["Legacy"]',17)""")
+                      VALUES('Legacy article','Keep me','<p>Old data</p>','Legacy@example.com','2025-01-01 00:00:00','["Legacy"]',17)""")
         users = 'SELECT Id,Email,NormalizedEmail,PasswordHash,CreatedAt FROM Users ORDER BY Id'
         original = db.execute(users).fetchall()
+        assert len(original) == 2 and original[0][3] == fixture_hash
         articles = db.execute('SELECT * FROM Posts ORDER BY Id').fetchall()
     task('migrate', database)
     with closing(sqlite3.connect(database)) as db:
         schema(db, project)
+        check_writes(db, 'upgrade')
         assert db.execute(users).fetchall() == original, 'Legacy user data changed'
         assert db.execute('SELECT * FROM Posts ORDER BY Id').fetchall() == articles
         assert not snapshot(db)['AuthSessions']

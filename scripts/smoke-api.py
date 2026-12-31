@@ -15,6 +15,7 @@ import time
 import urllib.error
 import urllib.request
 
+from integration.legacy import legacy_flow, legacy_hash
 from integration.migration import audit
 from integration.workflows import workflows
 
@@ -39,8 +40,9 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
                ASPNETCORE_ENVIRONMENT='Testing', Logging__LogLevel__Default='Warning')
     run('ef', 'migrations', 'has-pending-model-changes', '--project', str(PROJECT), '--no-build', env=env)
     run('ef', 'database', 'update', '20261103063046_AddUsersSessionsAndPostOwnership', '--project', str(PROJECT), '--no-build', env=env)
-    violations = audit(PROJECT, database, env, run)
     password = 'My long test passphrase 2026!'
+    fixture_hash = legacy_hash(DOTNET, temporary, password)
+    violations = audit(PROJECT, database, env, run, fixture_hash)
     admin_email = 'audit-admin@example.test'
     run(str(PROJECT / 'bin/Debug/net10.0/WebBlog.Api.dll'), '--task', 'bootstrap-admin',
         env=dict(env, BootstrapAdmin__Email=admin_email, BootstrapAdmin__Password=password))
@@ -71,6 +73,7 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             raw = response.read()
             expected = (expected,) if isinstance(expected, int) else expected
             assert response.status in expected, (method, path, response.status, expected)
+            self.last_status = response.status
             checks += 1
             result = json.loads(raw) if raw else None
             return result, response.headers
@@ -98,11 +101,12 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
                 process.kill()
                 process.wait()
 
-    def start(limit=100):
+    def start(limit=100, path=database):
         global process
         process = subprocess.Popen(
             [DOTNET, str(PROJECT / 'bin/Debug/net10.0/WebBlog.Api.dll')], cwd=PROJECT,
-            env=dict(env, ASPNETCORE_ENVIRONMENT='Testing', ASPNETCORE_URLS=base, Auth__RequestsPerMinute=str(limit)),
+            env=dict(env, ConnectionStrings__BlogDatabase=f'Data Source={path};Pooling=False',
+                     ASPNETCORE_ENVIRONMENT='Testing', ASPNETCORE_URLS=base, Auth__RequestsPerMinute=str(limit)),
             stdout=log, stderr=subprocess.STDOUT,
         )
         deadline = time.monotonic() + 30
@@ -129,6 +133,7 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             assert posts[0]['authorId'] == 17 and posts[0]['publishedAt'].endswith('Z')
             guest.request('GET', '/api/auth/me', expected=401)
             payload = dict(title='HTTP test', excerpt='Summary', content='<p>Content</p>', tags=[' Test ', 'test', 'SQLite'])
+            legacy_flow(Client, verification_token, database, start, stop, password, payload, posts[0], violations)
             guest.request('POST', '/api/posts', payload, expected=401)
             guest.request('POST', '/api/auth/register', {'email':'a@example.com','displayName':'A','password':password}, expected=400, csrf=False)
             guest.request('POST', '/api/auth/login', {'email':'a@example.com','password':password}, expected=400, csrf=False)
@@ -238,6 +243,8 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             bob.request('GET', '/api/auth/me', expected=401)
             bob.request("POST", "/api/auth/login", dict(email=other["email"], password=password))
             workflows(Client, verification_token, admin_email, password, alice, bob, other, post_id, payload, base)
+            changed_emails = [p.read_text() for p in Path(outbox).glob('password-changed-*.txt')]
+            assert changed_emails.count(other['email']) == 1, 'Expected one Testing reset notification for Bob'
             alice.request('DELETE', f'/api/posts/{post_id}', expected=204)
             guest.request('GET', f'/api/posts/{post_id}', expected=404)
             alice.request('DELETE', f'/api/posts/{post_id}', expected=404)
@@ -254,7 +261,7 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
     # Kiểm chứng idempotent và bảo toàn dữ liệu legacy sau một lần chạy lại migration.
     run('ef', 'database', 'update', '--project', str(PROJECT), '--no-build', env=env)
     with sqlite3.connect(database) as db:
-        assert db.execute('SELECT PasswordHash FROM Users WHERE Id=17').fetchone()[0] == 'fixture-17'
+        assert db.execute('SELECT PasswordHash FROM Users WHERE Id=17').fetchone()[0] == fixture_hash
         assert db.execute('SELECT DisplayName FROM Users WHERE Id=17').fetchone()[0] == 'Thành viên 17'
         assert db.execute('SELECT AuthorId FROM Posts WHERE Title=?', ('Legacy article',)).fetchone()[0] == 17
         assert db.execute('SELECT count(*) FROM AuthSessions WHERE Id=?', ('legacy-17',)).fetchone()[0] == 0

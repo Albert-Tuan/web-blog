@@ -12,6 +12,14 @@ try {
   browser = await chromium.launch();
   const page = await browser.newPage({ baseURL: vite.resolvedUrls.local[0] });
   page.setDefaultTimeout(10000);
+  await page.goto('/blog');
+  const legacy = page.locator('article.post-card').filter({ hasText: 'Legacy article' });
+  await expect(legacy).toBeVisible();
+  const cardEmail = (await legacy.locator('.post-meta').innerText()).includes('Legacy@example.com');
+  await legacy.getByRole('link', { name: 'Đọc tiếp' }).click();
+  await expect(page.getByRole('heading', { name: 'Legacy article' })).toBeVisible();
+  const detailEmail = (await page.locator('.post-detail-header .post-meta').innerText()).includes('Legacy@example.com');
+  console.log('REL-04 legacy email visible to guest', { cardEmail, detailEmail });
   await page.goto('/admin/login');
   await page.getByLabel('Email', { exact: true }).fill('bob@example.com');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
