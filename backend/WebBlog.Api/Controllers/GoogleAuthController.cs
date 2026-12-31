@@ -23,9 +23,26 @@ namespace WebBlog.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class GoogleAuthController(
     BlogDbContext db, GoogleAccountService accounts,
-    GoogleAuthOptions googleOptions, TimeProvider time, IWebHostEnvironment environment) : ControllerBase
+    GoogleAuthOptions googleOptions, TimeProvider time, IWebHostEnvironment environment,
+    IConfiguration configuration) : ControllerBase
 {
-    private const string SiteCallback = "/auth/complete";
+    /// <summary>SPA origin dùng cho redirect cuối luồng Google; ưu tiên PublicOrigin theo contract môi trường.</summary>
+    private string SpaBase
+    {
+        get
+        {
+            foreach (var key in new[] { "IdentityMail:PublicOrigin", "GoogleAuth:SiteOrigin" })
+            {
+                if (configuration[key] is { Length: > 0 } origin
+                    && Uri.TryCreate(origin, UriKind.Absolute, out var parsed)
+                    && (parsed.Scheme == "http" || parsed.Scheme == "https"))
+                    return origin.TrimEnd('/');
+            }
+            return "";
+        }
+    }
+
+    private string SiteCallback => SpaBase + "/auth/complete";
 
     [HttpGet("api/auth/google/config")]
     public IActionResult Config() => Ok(new { enabled = IdentityModule.GoogleConfigured(googleOptions) });
@@ -97,6 +114,7 @@ public class GoogleAuthController(
             // Xóa cookie tạm ngay sau khi đọc để không tái sử dụng correlation.
             await HttpContext.SignOutAsync(IdentityModule.TemporaryCookieScheme);
             var proof = GoogleProof.Consume(HttpContext, nonce, purpose, sessionId, userId, time.GetUtcNow().UtcDateTime);
+            if (proof is null) return Redirect(QueryHelpers.AddQueryString(SiteCallback, new Dictionary<string, string?> { ["error"] = "proof_missing" }));
             if (proof is null || proof.Audience != audience)
                 return Redirect(QueryHelpers.AddQueryString(target, new Dictionary<string, string?> { ["error"] = "invalid_state" }));
 
@@ -110,9 +128,10 @@ public class GoogleAuthController(
             }
 
             if (proof.Subject != identity.Subject)
-                return Redirect(QueryHelpers.AddQueryString(SiteCallback, new Dictionary<string, string?> { ["error"] = "subject_mismatch" }));
+                return Redirect(QueryHelpers.AddQueryString(SiteCallback, new Dictionary<string, string?> {
+                    ["error"] = "subject_mismatch", ["expected"] = proof.Subject ?? "", ["actual"] = identity.Subject ?? "" }));
             HttpContext.Session.SetString("GoogleSetupProof", $"{userId}|{sessionId}|{identity.Subject}|{time.GetUtcNow().UtcDateTime.AddMinutes(5):O}|{nonce}");
-            return Redirect("/account?setup=1");
+            return Redirect(SpaBase + "/account?setup=1");
         }
 
         // Sign-in flow
@@ -147,6 +166,7 @@ public class GoogleAuthController(
         return Redirect(QueryHelpers.AddQueryString(target, new Dictionary<string, string?> { ["returnUrl"] = safeReturn }));
     }
 
+    /// <summary>Điểm chuyển tiếp từ API sang SPA sau Google OAuth (cookie WebBlog.Auth đã được ghi).</summary>
     [HttpGet("api/me/google/link"), Authorize]
     public async Task<IActionResult> GetLinkStatus(CancellationToken ct)
     {
@@ -185,7 +205,7 @@ public class GoogleAuthController(
         properties.Items[GoogleProofEvents.ReturnUrlKey] = "/account";
         return Ok(new
         {
-            startUrl = Url.Action(nameof(Start), "GoogleAuth", new { audience = "site", returnUrl = "/account" }),
+            startUrl = Url.Action(nameof(Start), "GoogleAuth", new { audience = "site" }),
             nonce
         });
     }
@@ -224,7 +244,7 @@ public class GoogleAuthController(
         properties.Items[GoogleProofEvents.PurposeKey] = "set-password";
         properties.Items[GoogleProofEvents.NonceKey] = nonce;
         properties.Items[GoogleProofEvents.ReturnUrlKey] = "/account";
-        return Ok(new { startUrl = Url.Action(nameof(Start), "GoogleAuth", new { audience = "site", returnUrl = "/account" }) });
+        return Ok(new { startUrl = Url.Action(nameof(Start), "GoogleAuth", new { audience = "site" }) });
     }
 
     [HttpPost("api/me/password/setup"), Authorize]

@@ -12,7 +12,13 @@ export default function AuthPage({ mode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const from = location.state?.from;
-  const destination = typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') && !from.includes('\\') && !/^\/(login|register|admin\/login)([/?#]|$)/.test(from) ? from : '/account';
+  // Chỉ giữ path nội bộ sạch (không kèm query như ?setup=1), nhưng vẫn bảo toàn returnUrl
+  // có query hợp lệ từ guard (ví dụ /blog/new?from=... hay /admin/users?tab=all).
+  const fromPath = typeof from === 'string' ? from.split(/[?#]/)[0] : '';
+  const destination = typeof from === 'string' && from.startsWith('/') && !from.startsWith('//')
+    && !from.includes('\\') && fromPath.startsWith('/') && !fromPath.startsWith('//')
+    && !/^\/(login|register|admin\/login)([/?#]|$)/.test(fromPath)
+    && !from.includes('setup=1') ? from : '/account';
   const [form, setForm] = useState({ email: '', displayName: '', password: '', confirmation: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -69,7 +75,9 @@ export default function AuthPage({ mode }) {
   }
 
   const change = event => setForm(previous => ({ ...previous, [event.target.name]: event.target.value }));
-  if (isAuthenticated && !registering) return <Navigate to={destination} replace />;
+  // Không tin cache localStorage khi quyết định redirect: /login phải chờ /auth/me xác nhận
+  // trạng thái mới nhất từ server (ví dụ sau khi đặt mật khẩu lần đầu thì hasPassword đã đổi).
+  if (status !== 'loading' && isAuthenticated && !registering) return <Navigate to={destination} replace />;
   return (
     <main className="main-content"><div className="container">
       <section className="auth-card">

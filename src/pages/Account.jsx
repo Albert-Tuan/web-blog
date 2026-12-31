@@ -104,9 +104,8 @@ export default function Account() {
     setError(''); setMessage(''); setBusy(true);
     try {
       await authApi.unlinkGoogle();
-      setGoogleLink(null);
+      setGoogleLink({ linked: false, hasPassword: true, canUnlink: false });
       setMessage('Đã gỡ liên kết Google.');
-      await refresh();
     } catch (err) { setError(apiError(err)); }
     finally { setBusy(false); }
   }
