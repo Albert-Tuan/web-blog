@@ -1,8 +1,8 @@
 # Schema Identity
 
-Mức chứng cứ: các bảng hiện có đối chiếu `Models/*.cs`, `Data/BlogDbContext.cs` và `Migrations/BlogDbContextModelSnapshot.cs` tại `186a9f9`. Bảng mới đã có trong EF model và đã kiểm chứng bằng EnsureCreated; **migration chính thức chưa có** (pending TV3), luồng nghiệp vụ P2/P5 chưa triển khai.
+Năm bảng Identity bên dưới được đối chiếu với BlogDbContext, cấu hình entity và snapshot hiện hành. P16 dùng EnsureCreated từ model. Bộ tích hợp [REL-03](../qa/tv1-reliability-04b.md) kiểm ghi thật trên DB tạo mới và DB nâng từ F0 bằng migration EF. Dữ liệu legacy còn QA-01 và QA-02.
 
-> P1.1 (D28): entity mới nằm trong `Modules/Identity/Models` và `Modules/Identity/Data` (không ở `Models/` chung) để `check_scope.py` nhận đúng TV1. `AppUser` và `AuthSession` giữ nguyên vị trí cũ.
+AppUser và AuthSession nằm trong Models. Role, ExternalLogin, EmailVerification và cấu hình liên quan nằm trong Modules/Identity.
 
 ## ERD
 
@@ -60,14 +60,14 @@ Cardinality: một User có 0..n phiên, 0..n external login, 0..n token xác mi
 
 Ghi chú chung: EF Core 10 + SQLite lưu `int`→`INTEGER`, `string`→`TEXT`, `bool`→`INTEGER` 0/1, `DateTime`→`TEXT` ISO 8601. Mọi `DateTime` là UTC; cột chuyển đổi bằng `HasConversion` để trả lại `DateTimeKind.Utc`. Kiểu C# dùng `DateTime` cho cột cũ (giữ) và `DateTime?` cho cột mới. Cột thời gian **nullable** ở P1 chỉ có `Users.DeletedAt`, `EmailVerifications.UsedAt`, `EmailVerifications.RevokedAt`; `CreatedAt`, `UpdatedAt`, `ExpiresAt` là bắt buộc.
 
-## Mặc định truy vấn danh sách (Spec 1.1)
+## Mặc định truy vấn danh sách
 
-- users/admins: `sortBy=createdAt` mặc định, `sortOrder=desc`, khóa phụ `Id` cùng chiều.
-- roles: `sortBy=code` mặc định, `sortOrder=asc`.
+- Users và Admins mặc định createdAt giảm dần, khóa phụ Id cùng chiều.
+- Roles mặc định code tăng dần theo quyết định TL. Khi sắp xếp theo memberCount, Id cùng chiều quyết định thứ tự nếu bằng nhau.
 
 ## SearchText
 
-`SearchText = SearchKey.From(DisplayName + " " + Email)` (tên và email). D18 yêu cầu tìm theo số điện thoại nhưng P1.1 **chưa** đưa số điện thoại vào `SearchText`; tra cứu số điện thoại dùng riêng `PhoneNumber` đã chuẩn hóa khi làm P4. Không thêm cột hay endpoint tìm kiếm ở P1; P1.2 lo backfill hàng loạt.
+`SearchText = SearchKey.From(DisplayName + " " + Email)`. P4 tìm số điện thoại riêng bằng PhoneNumber đã chuẩn hóa. Không dùng SearchText làm khóa đăng nhập.
 
 ### Users (AppUser)
 
@@ -137,16 +137,16 @@ Index `UserId` và `ExpiresAt`.
 
 ### Posts.AuthorId (ĐÃ CÓ)
 
-`int?` nullable, FK Users **SetNull**. Xóa mềm user không đụng bài; xóa vật lý (không dùng) sẽ set null. `Post.Author` là `string(254) required`; hiện lưu email cho bài tạo từ API (TV2 sửa).
+AuthorId là FK nullable tới Users, xóa vật lý dùng SetNull. Xóa mềm giữ nguyên bài. Bài mới lưu tên công khai lúc tạo. Đổi DisplayName giữ nguyên snapshot và quyền sở hữu theo AuthorId. QA-04 còn mở vì email đã lưu ở Author có thể hiển thị công khai trên bài cũ.
 
 ## Ràng buộc: application hay DB
 
 | Quy tắc | Ở API | Trong DB SQLite |
 |---|---|---|
 | Email duy nhất | kiểm trước khi insert | **unique index** NormalizedEmail (có) |
-| Email hợp lệ, ≤254 | validation DTO | chỉ maxlength qua EF, SQLite không ép length |
+| Email hợp lệ, ≤254 | validation DTO | CHECK độ dài 1–254 cho Email và NormalizedEmail |
 | Mật khẩu 12–128 | `IValidatableObject` | – |
-| Year/Phone/Address | validation DTO | – |
+| Year/Phone/Address | validation DTO | CHECK năm tối thiểu và độ dài tối đa của chuỗi |
 | Role hợp lệ | service | FK Restrict |
 | Version | so trong handler | concurrency token EF (WHERE Version = @p) |
 | Admin cuối cùng | transaction + đếm lại | không có constraint; SQLite serialize ghi |
@@ -154,7 +154,7 @@ Index `UserId` và `ExpiresAt`.
 
 ## CHECK constraints (P1.6)
 
-Mức bằng chứng: `docs/identity/schema.md` ghi **EF model verified** và **EnsureCreated verified** (SQLite thật, file tạm); **official migration pending TV3**. DDL tham chiếu là Spec v1.2 `Schema-v1.2.sql` (SHA-256 `e69ad617…f94abe`), không dùng làm EF mapping.
+Điều kiện dưới đây có ở model, schema EnsureCreated và migration P5. Ghi sai trên cả hai đường migrate trả SQLITE_CONSTRAINT_CHECK kèm tên tương ứng. Chứng cứ này độc lập với chính sách chuyển dữ liệu.
 
 21 CHECK được khai báo bằng EF Fluent API (`ToTable(name, table => table.HasCheckConstraint(...))`) và có tên ổn định:
 
@@ -184,21 +184,21 @@ Mức bằng chứng: `docs/identity/schema.md` ghi **EF model verified** và **
 
 Ghi chú:
 - CK-U04..U06 và Spec dùng dạng `X IS NULL OR ...` tường minh (SQLite coi NULL của `X >= 1900` là "đạt", nhưng viết tường minh để DDL đọc đúng ý).
-- Trạng thái từng bảng: `Roles`, `Users`, `AuthSessions` đã có migration cũ một phần; `ExternalLogins`, `EmailVerifications` mới chỉ có trong EF model + EnsureCreated, chưa có migration chính thức và chưa có luồng nghiệp vụ (P2/P5). Schema sẵn sàng không đồng nghĩa chức năng hoàn thành.
+- Migration 20261228123905_P5GooglePasswordlessAndExternalLogins bổ sung bảng và ràng buộc Identity vào schema F0.
 - Không thêm `RoleId IN (1,2)`, `Role.Code IN ('User','Admin')`, CHECK phụ thuộc năm hiện tại hay CHECK ngoài 21 điều kiện đã duyệt.
 - `HasMaxLength` là metadata EF (SQLite không ép độ dài); CHECK mới là ràng buộc vật lý.
 - SQLite không có CHECK phức tạp được EF sinh tự động ở các module khác; với Identity, 21 CHECK trên là ràng buộc vật lý thực tế (P16 kiểm bằng ghi dữ liệu thật).
 
 ## PasswordHash nullable
 
-Hiện `AppUser.PasswordHash` là `string` non-null và `BlogDbContext` gọi `.IsRequired()`; snapshot cũng `IsRequired`. Khi có Google-only phải sửa **cả hai**: đổi kiểu model thành `string?`, bỏ `.IsRequired()` (hoặc `.IsRequired(false)`), và TV3 sinh migration đổi cột. Đăng nhập phải coi hash rỗng/null là không thể xác thực mật khẩu. Code P1.1 (`AuthController.Login`) kiểm `!string.IsNullOrEmpty(user?.PasswordHash)` **trước** khi xét kết quả xác minh: tài khoản không có hash thật vẫn chạy phép tính trên dummy hash để giữ luồng xử lý tương tự, nhưng luôn trả 401 chung, không tạo phiên, không rehash. Không phụ thuộc vào việc `VerifyHashedPassword` với null trả `Failed`.
+AppUser.PasswordHash là string? và cột SQLite cho phép NULL. Tài khoản chỉ dùng Google không có mật khẩu. AuthController từ chối đăng nhập bằng mật khẩu khi hash rỗng hoặc null với 401 invalid_credentials, không cấp phiên hay rehash. Người dùng cần hoàn thành setup qua Google trước khi đổi mật khẩu local.
 
 Lưu ý: dummy hash giữ cho luồng xử lý tương tự, **không** bảo đảm thời gian đáp ứng bằng nhau hoàn toàn (khác biệt do nhánh kiểm tra hash null, DB lookup và mạng vẫn còn).
 
 
 ## Version
 
-`Version` là `int` do **ứng dụng tăng**, không phải `rowversion` của SQL Server. SQLite không tự sinh giá trị. Thiết kế: request gửi `version`; handler tải entity, so với `version`, nếu khác trả **409 `stale_version`**; nếu bằng thì sửa, `Version++`, `UpdatedAt = now`, lưu. EF concurrency token đặt `IsConcurrencyToken()` để `UPDATE ... WHERE Id=@id AND Version=@old`, nếu 0 dòng thì bắt `DbUpdateConcurrencyException` → 409. Hai bước (so trước, token khi ghi) cùng bảo vệ; token là chốt cuối khi có race.
+Version là số nguyên do ứng dụng tăng. EF cấu hình IsConcurrencyToken và giá trị ban đầu 1. Cập nhật profile dùng điều kiện Id và Version ngay trong UPDATE. Các ghi quản trị đọc lại phiên bản trong transaction. Phiên bản cũ trả 409 stale_version. Thay đổi thành công tăng Version và đặt UpdatedAt theo UTC. Backfill SearchText không đổi hai trường này.
 
 ## Chuẩn hóa chuỗi (D17)
 
@@ -230,7 +230,9 @@ Không đổi unique key của tài khoản cũ trong P1. Nếu sau này đổi 
 - `Post.AuthorId` SetNull chỉ xảy ra nếu xóa vật lý; quy trình không làm vậy.
 - Tên công khai cho user cũ: `DisplayName = "Thành viên {id}"` theo đặc tả. Không đưa email vào tên tác giả; xử lý `Post.Author` cũ giao TV2.
 
-## Kế hoạch tạo schema / nâng cấp / xác minh / hoàn tác
+## Hợp đồng nâng cấp và hoàn tác của TV3
+
+QA-01 và QA-02 chưa được sửa. Migration hiện đặt EmailConfirmed=true và ghép tên với email trước backfill. TL yêu cầu false khi chưa có bằng chứng xác minh và SearchText rỗng cho đến bước backfill.
 
 Phân biệt việc TV3 làm trong **migration** và TV1 làm bằng **CLI sau migration**.
 
