@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Integration tests against real HTTP and disposable SQLite. No third-party Python packages."""
 import copy
+from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
 from http.cookiejar import CookieJar
 import json
@@ -172,7 +173,7 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             missing, _ = guest.request('POST', '/api/auth/login', {'email':'missing@example.com','password':'wrong password'}, expected=401)
             assert wrong["code"] == missing["code"] == "invalid_credentials"
             assert wrong['title'] == missing['title'] == 'Email hoặc mật khẩu không đúng.'
-            with sqlite3.connect(database) as db:
+            with closing(sqlite3.connect(database)) as db:
                 hashed, = db.execute('SELECT PasswordHash FROM Users WHERE Id=?', (user['id'],)).fetchone()
                 assert hashed != password and len(hashed) > 60
                 assert db.execute("SELECT count(*) FROM AuthSessions WHERE Id LIKE 'legacy-%'").fetchone()[0] == 0  # legacy session thu hồi một lần
@@ -238,7 +239,7 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             loaded, _ = guest.request('GET', f'/api/posts/{post_id}')
             assert loaded['title'] == 'Updated'
             assert loaded['authorId'] == user['id']
-            with sqlite3.connect(database) as db:
+            with closing(sqlite3.connect(database)) as db, db:
                 db.execute("UPDATE AuthSessions SET ExpiresAt='2000-01-01 00:00:00' WHERE UserId=?", (other['id'],))
             bob.request('GET', '/api/auth/me', expected=401)
             bob.request("POST", "/api/auth/login", dict(email=other["email"], password=password))
@@ -260,7 +261,7 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             stop()
     # Kiểm chứng idempotent và bảo toàn dữ liệu legacy sau một lần chạy lại migration.
     run('ef', 'database', 'update', '--project', str(PROJECT), '--no-build', env=env)
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db:
         preserved = db.execute('SELECT Id, PasswordHash FROM Users WHERE Email=?',
                                ('Legacy@example.com',)).fetchone()
         assert preserved == (17, fixture_hash), 'Legacy ID or password hash changed'
