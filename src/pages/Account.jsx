@@ -10,8 +10,13 @@ const CURRENT_YEAR = new Date().getFullYear();
 export default function Account() {
   const { user, logout, refresh } = useAuth();
   const [busy, setBusy] = useState(false);
+  // CODE-03: lỗi tách riêng theo khu vực để lỗi tải hồ sơ không làm mất nút mở
+  // hồ sơ, form đổi mật khẩu hay khu vực Google.
   const [error, setError] = useState('');
-  const [profile, setProfile] = useState(null);
+  const [profileError, setProfileError] = useState('');
+  const [googleError, setGoogleError] = useState('');
+  const [profileState, setProfileState] = useState('idle'); // idle | loading | success | error
+  const [, setProfile] = useState(null);
   const [form, setForm] = useState(null);
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmation: '' });
   const [setupForm, setSetupForm] = useState({ newPassword: '', confirmation: '' });
@@ -32,26 +37,56 @@ export default function Account() {
   }, [user?.id]);
 
   async function loadProfile() {
-    const data = await authApi.profile();
-    setProfile(data);
-    setForm({ displayName: data.displayName, birthYear: data.birthYear ?? '', address: data.address ?? '', phoneNumber: data.phoneNumber ?? '', version: data.version });
+    setProfileState('loading');
+    setProfileError('');
+    try {
+      const data = await authApi.profile();
+      setProfile(data);
+      setForm({ displayName: data.displayName, birthYear: data.birthYear ?? '', address: data.address ?? '', phoneNumber: data.phoneNumber ?? '', version: data.version });
+      setProfileState('success');
+      return data;
+    } catch (err) {
+      setProfileState('error');
+      setProfileError(apiError(err));
+      throw err;
+    }
   }
 
   async function saveProfile(event) {
     event.preventDefault();
     if (busy) return;
-    setBusy(true); setError(''); setMessage('');
+    setBusy(true); setError(''); setProfileError(''); setMessage('');
+    const submitted = { ...form };
     try {
-      await authApi.updateProfile({
+      const updated = await authApi.updateProfile({
         displayName: form.displayName.trim(),
         birthYear: form.birthYear === '' ? null : Number(form.birthYear),
         address: form.address.trim() || null,
         phoneNumber: form.phoneNumber.trim() || null,
         version: form.version,
       });
+      // CODE-02: PUT trả ProfileResponse mới (kèm Version mới). Dùng ngay dữ liệu
+      // này để không phải GET lại và không unmount trang bằng refresh() mặc định.
+      if (updated && typeof updated === 'object' && 'version' in updated) {
+        setProfile(updated);
+        setForm({
+          displayName: updated.displayName ?? submitted.displayName,
+          birthYear: updated.birthYear ?? '',
+          address: updated.address ?? '',
+          phoneNumber: updated.phoneNumber ?? '',
+          version: updated.version,
+        });
+        setProfileState('success');
+      }
       setMessage('Đã cập nhật hồ sơ.');
-      await refresh();
-      await loadProfile();
+      // Background refresh chỉ đồng bộ phiên/tên trên Header; không chuyển
+      // status thành loading nên Account và thông báo không bị unmount.
+      // Nếu phiên đã hết hạn, 401 ở background vẫn được AuthProvider xử lý.
+      await refresh(true);
+      if (!updated || typeof updated !== 'object' || !('version' in updated)) {
+        try { await loadProfile(); }
+        catch { setProfileError('Đã lưu hồ sơ, nhưng chưa tải lại được thông tin mới nhất. Vui lòng thử lại.'); }
+      }
     } catch (err) { setError(apiError(err)); }
     finally { setBusy(false); }
   }
@@ -95,20 +130,20 @@ export default function Account() {
   }
 
   async function linkGoogle() {
-    setError(''); setMessage(''); setBusy(true);
+    setGoogleError(''); setMessage(''); setBusy(true);
     try {
       const { startUrl } = await authApi.startGoogleLink();
       window.location.assign(startUrl);
-    } catch (err) { setError(apiError(err)); setBusy(false); }
+    } catch (err) { setGoogleError(apiError(err)); setBusy(false); }
   }
 
   async function unlinkGoogle() {
-    setError(''); setMessage(''); setBusy(true);
+    setGoogleError(''); setMessage(''); setBusy(true);
     try {
       await authApi.unlinkGoogle();
       setGoogleLink({ linked: false, hasPassword: true, canUnlink: false });
       setMessage('Đã gỡ liên kết Google.');
-    } catch (err) { setError(apiError(err)); }
+    } catch (err) { setGoogleError(apiError(err)); }
     finally { setBusy(false); }
   }
 
@@ -152,8 +187,14 @@ export default function Account() {
                       <span>Đăng nhập lại bằng mật khẩu được yêu cầu trước khi liên kết.</span>
                     </>}
               </div>}
+          {googleError && <p role="alert" className="api-error">{googleError}</p>}
         </div>
-        {profile === null && !error && <button type="button" onClick={() => loadProfile().catch(err => setError(apiError(err)))}>Xem / chỉnh sửa hồ sơ</button>}
+        {profileState !== 'success' && <div className="dd-profile-actions">
+          <button type="button" disabled={profileState === 'loading'} onClick={() => loadProfile().catch(() => {})}>
+            {profileState === 'loading' ? 'Đang tải hồ sơ…' : profileState === 'error' ? 'Thử lại tải hồ sơ' : 'Xem / chỉnh sửa hồ sơ'}
+          </button>
+          {profileError && <p role="alert" className="api-error">{profileError}</p>}
+        </div>}
         {form && <form onSubmit={saveProfile} className="post-editor auth-form">
           <h2>Hồ sơ cá nhân</h2>
           <label htmlFor="displayName">Tên hiển thị</label>
