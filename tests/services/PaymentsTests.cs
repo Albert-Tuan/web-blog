@@ -365,6 +365,29 @@ public sealed class PaymentsTests : IAsyncLifetime
             sender.SendVerificationAsync("khach@example.test", "https://devdiary.example.test/verify-email#token=x", default));
     }
 
+    [Fact]
+    public async Task Admin_password_stays_changed_when_smtp_is_down()
+    {
+        // Cổng 1 không có SMTP: gửi thông báo sẽ lỗi sau khi mật khẩu đã lưu.
+        await using var factory = host.CreateFactory(new()
+            { ["Mail:Host"] = "127.0.0.1", ["Mail:Port"] = "1", ["Mail:From"] = "devdiary@example.test" });
+        var otherId = await host.UserIdAsync("other@example.test");
+        await ExecuteAsync($"UPDATE Users SET RoleId = 2 WHERE Id = {otherId}");
+        using var admin = await host.LoginAsync("admin@example.test", factory);
+
+        var response = await SendAsync(admin, HttpMethod.Put, $"/api/admin/admins/{otherId}/password",
+            new { newPassword = "Mat-khau-moi-456", version = 1 });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await JsonAsync(response);
+        Assert.True(body.GetProperty("passwordChanged").GetBoolean());
+        Assert.False(body.GetProperty("notificationSent").GetBoolean());
+        Assert.Equal("password_changed_mail_unavailable", body.GetProperty("warning").GetString());
+
+        var login = await SendAsync(guest, HttpMethod.Post, "/api/auth/admin-login",
+            new { email = "other@example.test", password = "Mat-khau-moi-456" });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+    }
+
     // ---------- Hàm phụ ----------
 
     private static string Ref(JsonElement order) => order.GetProperty("orderRef").GetString()!;

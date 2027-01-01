@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { startServers } from '../../identity/ui/host.js';
+import { startServers } from './host.js';
 import { passwordHash } from '../../identity/ui/helper.js';
 
 // Trang VNPAY được giả bằng page.route; IPN ký bằng khóa test rồi gửi vào API thật.

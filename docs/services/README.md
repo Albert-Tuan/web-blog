@@ -14,7 +14,7 @@ Bản 1.2 · TV3 · Baseline đồng bộ `3f393b6` (`origin/foundation/devdiary
 | Bỏ thông báo gửi thành công giả | `src/pages/Contact.jsx` | Có; S1 đã nối API thật |
 | Vite proxy `/api` | `vite.config.js` | Có; giữ hành vi cũ khi chạy trực tiếp |
 | Khóa cấu hình mẫu | `.env.example` | Chỉ tên khóa, không secret |
-| Test module | `tests/services/` | 69 ca xUnit, 5 ca giao diện (Playwright) |
+| Test module | `tests/services/` | 70 ca xUnit, 5 ca giao diện (Playwright) |
 | Sửa smoke trình duyệt | `scripts/smoke-browser.mjs` | Chờ `/register`, heading, ô xác nhận, email editable |
 
 ## Cấu hình (F0)

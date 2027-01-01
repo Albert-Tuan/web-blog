@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { DatabaseSync } from 'node:sqlite';
-import { startServers } from '../../identity/ui/host.js';
+import { startServers } from './host.js';
 import { passwordHash } from '../../identity/ui/helper.js';
 
-// API thật + Vite thật + SQLite tạm, dùng chung host kiểm thử của TV1.
+// API thật + Vite thật + SQLite tạm, xem host.js.
 const PASSWORD = 'Mat-khau-test-123';
 let servers;
 

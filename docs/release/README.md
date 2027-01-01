@@ -8,15 +8,13 @@
 | S1 Trang Giới thiệu | Chờ | Họ tên, vai trò, mục tiêu và GitHub của ba thành viên; email chung |
 | S2 Premium, dashboard | Xong | – |
 | S3–S4 Thanh toán, lịch sử | Xong phần code | Thử với VNPAY sandbox thật sau khi có địa chỉ HTTPS |
-| S5 Migration `DevDiaryV12` | Chờ | Module Blog của TV2 ghép vào `develop`, đủ 14 bảng |
+| S5 Migration `DevDiaryV12` | Đã thử trên bản ghép tạm, xem [ghi chú S5](migration-s5.md) | Module Blog của TV2 vào `develop` |
 | S5 Cập nhật `smoke-api.py` | Chờ | Migration và API bài viết mới của TV2 |
-| S6 Docker | Có file cấu hình, **chưa build thử image** | Docker Desktop chạy được; đã thử bản publish ở chế độ Production với cấu hình mẫu |
+| S6 Docker | Xong, đã thử trên máy cá nhân: HTTPS, F5, khởi động lại, sao lưu và khôi phục | – |
 | S6 Đưa lên máy chủ | Chờ | S5 xong, máy chủ Azure, tên miền, SMTP |
 | Quay video | Chờ | Website chạy công khai |
 
-Thứ tự: TV1 (P0–P5) vào `develop` → Services vào `develop` → TV2 ghép Blog → S5 migration → tạo máy chủ → deploy → thử VNPAY, mail, Google thật → quay video.
-
-> Nhánh `feature/services` dựa trên phần Identity P0–P5 của TV1 (`review/tv1-p0-p5`). Ngày 31/12/2026, `main` đã được đưa về bản F0 nên không còn phần này. **Không merge `main` vào `feature/services`**: Git sẽ xóa code Identity mà Services đang dùng.
+Identity của TV1 đã vào `develop` (PR #14, #16). Thứ tự còn lại: Services vào `develop` → TV2 ghép Blog → S5 migration → tạo máy chủ → deploy → thử VNPAY, mail, Google thật → quay video.
 
 ## Sơ đồ
 
@@ -59,6 +57,8 @@ docker compose ps
 `bootstrap-admin` đọc `BootstrapAdmin__Email` và `BootstrapAdmin__Password`, gửi thư xác minh. Tạo xong thì xóa hai giá trị này khỏi `production.env`.
 
 Kiểm tra từ mạng khác: mở trang chủ, F5 tại `/blog/1`, `https://<tên miền>/api/health/ready`, đăng nhập, `docker compose restart` rồi xem dữ liệu còn không.
+
+Thử trên máy cá nhân: đặt `SITE_ADDRESS=localhost`, `AllowedHosts=localhost;api`, rồi chạy với `HTTP_PORT=8088` và `HTTPS_PORT=8443` để khỏi trùng cổng. Trình duyệt sẽ cảnh báo chứng chỉ vì đây là chứng chỉ tự ký.
 
 ## Xem log và sao lưu
 

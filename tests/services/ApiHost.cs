@@ -57,8 +57,8 @@ public sealed class ApiHost : IAsyncDisposable
             foreach (var (key, value) in settings) builder.UseSetting(key, value);
         });
 
-    public HttpClient NewClient() =>
-        Factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+    public HttpClient NewClient(WebApplicationFactory<Program>? factory = null) =>
+        (factory ?? Factory).CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
 
     public BlogDbContext OpenDb() => new(new DbContextOptionsBuilder<BlogDbContext>()
         .UseSqlite($"Data Source={database};Pooling=False").Options);
@@ -69,9 +69,9 @@ public sealed class ApiHost : IAsyncDisposable
         return await db.Users.Where(u => u.Email == email).Select(u => u.Id).SingleAsync();
     }
 
-    public async Task<HttpClient> LoginAsync(string email)
+    public async Task<HttpClient> LoginAsync(string email, WebApplicationFactory<Program>? factory = null)
     {
-        var client = NewClient();
+        var client = NewClient(factory);
         var response = await SendAsync(client, HttpMethod.Post, "/api/auth/login", new { email, password = Password });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return client;
