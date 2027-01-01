@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { adminApi } from '../api/admin';
 import { apiError } from '../api/client';
 import { AsyncState, ConfirmDialog, Dialog, ListToolbar, Pagination } from '../shared';
@@ -91,21 +92,71 @@ function useAdminRequest() {
 // UI-R2: mỗi dòng/card chỉ có tối đa 3 thao tác trực tiếp (Chi tiết, Khóa/Mở khóa,
 // Thao tác). Các thao tác còn lại nằm duy nhất trong menu Thao tác để không trùng lặp.
 // Chỉ một menu được mở tại một thời điểm (trang cha giữ openMenuId).
+// Tính vị trí ban đầu từ trigger để Portal render đúng ngay lần đầu (không nháy off-screen).
+function computeMenuPosition(trigger, height = 200) {
+  const rect = trigger.getBoundingClientRect();
+  const margin = 8;
+  const gap = 4;
+  const width = 180;
+  let top = rect.bottom + gap;
+  if (top + height > window.innerHeight - margin && rect.top - gap - height >= margin) {
+    top = rect.top - gap - height;
+  }
+  top = Math.max(margin, Math.min(top, window.innerHeight - height - margin));
+  const left = Math.max(margin, Math.min(rect.right - width, window.innerWidth - width - margin));
+  return { top, left };
+}
+
+// UI-R2: mỗi dòng/card chỉ có tối đa 3 thao tác trực tiếp (Chi tiết, Khóa/Mở khóa,
+// Thao tác). Các thao tác còn lại nằm duy nhất trong menu Thao tác để không trùng lặp.
+// Menu được render qua Portal trên document.body để không bao giờ bị vùng cuộn
+// .dd-table-wrap (overflow-x:auto) hay stacking context của bảng cắt.
 function RowActions({ item, onDetail, onEdit, onLock, onRole, onDelete, onResetPassword, busy, menuOpen, onToggleMenu, onCloseMenu }) {
   const menuRef = useRef(null);
   const triggerRef = useRef(null);
   const menuId = useId();
-  const [menuUp, setMenuUp] = useState(false);
+  const [position, setPosition] = useState(null);
+  const handleToggle = () => {
+    if (!menuOpen && triggerRef.current) setPosition(computeMenuPosition(triggerRef.current));
+    onToggleMenu(!menuOpen);
+  };
   useEffect(() => {
     if (!menuOpen) return undefined;
-    const button = triggerRef.current;
-    if (button) {
-      const rect = button.getBoundingClientRect();
-      // Menu gồm 3–4 mục (~200px); nếu phần còn lại dưới nút không đủ thì mở lên trên.
-      setMenuUp(window.innerHeight - rect.bottom < 220 && rect.top > 220);
-    }
-    const outside = event => { if (!menuRef.current?.contains(event.target)) onCloseMenu(); };
-    const escape = event => { if (event.key === 'Escape') onCloseMenu(); };
+    const update = () => {
+      const trigger = triggerRef.current;
+      const menu = menuRef.current;
+      if (!trigger || !menu) return;
+      const next = computeMenuPosition(trigger, menu.offsetHeight || 200);
+      const top = `${Math.round(next.top)}px`;
+      const left = `${Math.round(next.left)}px`;
+      if (menu.style.top !== top || menu.style.left !== left) {
+        menu.style.top = top;
+        menu.style.left = left;
+      }
+    };
+    const raf = requestAnimationFrame(update);
+    window.addEventListener('scroll', update, true);
+    window.addEventListener('resize', update);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('resize', update);
+    };
+  }, [menuOpen]);
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const trigger = triggerRef.current;
+    const outside = event => {
+      if (menuRef.current?.contains(event.target) || trigger?.contains(event.target)) return;
+      onCloseMenu();
+      if (trigger && menuRef.current?.contains(document.activeElement)) trigger.focus();
+    };
+    const escape = event => {
+      if (event.key === 'Escape') {
+        onCloseMenu();
+        trigger?.focus();
+      }
+    };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', escape);
     return () => {
@@ -125,16 +176,22 @@ function RowActions({ item, onDetail, onEdit, onLock, onRole, onDelete, onResetP
       <span className="dd-action-menu" ref={menuRef}>
         <button type="button" ref={triggerRef} className="dd-btn dd-btn-ghost" disabled={busy}
           aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuId}
-          onClick={() => onToggleMenu(!menuOpen)}>Thao tác</button>
-        {menuOpen && <span id={menuId} role="menu" className={`dd-action-menu-list${menuUp ? ' is-up' : ''}`}>
+          onClick={handleToggle}>Thao tác</button>
+      </span>
+      {menuOpen && createPortal(
+        <div id={menuId} ref={menuRef} role="menu" className="dd-action-menu-list"
+          style={position
+            ? { position: 'fixed', top: `${Math.round(position.top)}px`, left: `${Math.round(position.left)}px`, right: 'auto' }
+            : { position: 'fixed', top: '8px', left: '8px', right: 'auto' }}>
           <button type="button" role="menuitem" className="dd-btn dd-btn-ghost" onClick={act(onEdit)}>Chỉnh sửa</button>
           <button type="button" role="menuitem" className="dd-btn dd-btn-ghost" onClick={act(onRole)}>Đổi vai trò</button>
           {onResetPassword && item.role === 'Admin' && (
             <button type="button" role="menuitem" className="dd-btn dd-btn-ghost" onClick={act(onResetPassword)}>Đặt lại mật khẩu</button>
           )}
           <button type="button" role="menuitem" className="dd-btn dd-btn-danger" onClick={act(onDelete)}>Xóa mềm</button>
-        </span>}
-      </span>
+        </div>,
+        document.body
+      )}
     </div>
   );
 }
@@ -150,7 +207,7 @@ function ActionRow({ item, busy, menuOpen, onToggleMenu, onCloseMenu, ...handler
       <td data-label="Vai trò"><span className="dd-badge">{item.role ?? '—'}</span></td>
       <td data-label="Trạng thái"><span className={`dd-status ${item.isActive ? 'is-active' : 'is-locked'}`}>{item.isActive ? 'Hoạt động' : 'Đã khóa'}</span></td>
       <td data-label="Xác minh">{item.emailConfirmed ? 'Đã xác nhận' : 'Chưa xác nhận'}</td>
-      <td data-label="Ngày tạo">{created}</td>
+      <td data-label="Ngày tạo" className="dd-cell-created">{created}</td>
       <td data-label="Thao tác" className="dd-cell-actions">
         <RowActions item={item} busy={busy} menuOpen={menuOpen} onToggleMenu={onToggleMenu} onCloseMenu={onCloseMenu} {...handlers} />
       </td>
