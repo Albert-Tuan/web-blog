@@ -81,3 +81,11 @@ export function formatDateTime(value) {
   if (!value) return '—';
   return new Date(value).toLocaleString('vi-VN');
 }
+
+export function formatPublicAuthor(author, authorId) {
+  const trimmed = typeof author === 'string' ? author.trim() : '';
+  if (!trimmed || trimmed.includes('@')) {
+    return authorId ? `Thành viên ${authorId}` : 'Thành viên';
+  }
+  return trimmed;
+}

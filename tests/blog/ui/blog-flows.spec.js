@@ -34,9 +34,10 @@ test.beforeAll(async () => {
     const sTitle = title.toUpperCase();
     const sExcerpt = excerpt.toUpperCase();
     const sContent = isRec ? 'KỸ THUẬT ĐỆ QUY QUAY LUI' : `NỘI DUNG SỐ ${i}`;
+    const author = i === 15 ? 'an@example.test' : 'An';
     stmts.push(
       `INSERT INTO Posts (Id, AuthorId, Author, Title, Excerpt, Content, CategoryId, Status, IsPremium, PublishedAt, UpdatedAt, Version, SearchTitle, SearchExcerpt, SearchContent)
-       VALUES (${id}, 101, 'An', '${title}', '${excerpt}', '${content}', ${isRec ? 2 : 1}, 'Published', 0, '${pub}', '${pub}', 1, '${sTitle}', '${sExcerpt}', '${sContent}');`,
+       VALUES (${id}, 101, '${author}', '${title}', '${excerpt}', '${content}', ${isRec ? 2 : 1}, 'Published', 0, '${pub}', '${pub}', 1, '${sTitle}', '${sExcerpt}', '${sContent}');`,
     );
     if (isRec) {
       stmts.push(`INSERT INTO PostTags (PostId, TagId, Position) VALUES (${id}, 100, 1);`);
@@ -65,6 +66,8 @@ test('B01 & B02: Phân trang 10/10/3, tìm kiếm ĐỆ QUY, lọc danh mục/ta
   await page.goto(servers.web + '/blog');
   await expect(page.getByText('23 bài viết phù hợp')).toBeVisible();
   await expect(page.locator('.post-card')).toHaveCount(10);
+  await expect(page.locator('.post-card').first()).toContainText('An');
+  await expect(page.locator('body')).not.toContainText('an@example.test');
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'blog-1440.png'), animations: 'disabled' });
 
   await page.getByRole('button', { name: 'Sau →' }).click();
@@ -93,6 +96,10 @@ test('B01 & B02: Phân trang 10/10/3, tìm kiếm ĐỆ QUY, lọc danh mục/ta
   await page.goto(servers.web + '/tags');
   await page.getByRole('link', { name: /Giải thuật/i }).click();
   await expect(page).toHaveURL(/\/blog\?tag=/);
+
+  await page.goto(servers.web + '/blog/115');
+  await expect(page.locator('.post-detail')).toContainText('An');
+  await expect(page.locator('body')).not.toContainText('an@example.test');
 });
 
 test('B03, B05, B07, B09: Tạo nháp có ảnh/code/bảng, xuất bản, reload, bình luận và responsive 375/1440px', async ({ page }) => {

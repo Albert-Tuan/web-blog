@@ -6,6 +6,7 @@ using WebBlog.Api.Models;
 using WebBlog.Api.Modules.Blog;
 using WebBlog.Api.Modules.Blog.Models;
 using WebBlog.Api.Modules.Blog.Services;
+using WebBlog.Api.Modules.Identity.Models;
 using WebBlog.Api.Shared;
 
 namespace BlogModule.Tests;
@@ -87,10 +88,25 @@ public sealed class BlogModuleTests
         using var host = new BlogHost().CreateSchema();
         await host.SeedStandardUsersAsync();
 
-        int p1, p2;
+        int p1, p2, p3, p4;
         await using (var db = host.OpenDb())
         {
             var now = BlogHost.DefaultUtc;
+            db.Users.Add(new AppUser
+            {
+                Id = 103,
+                Email = "deleted103@example.test",
+                NormalizedEmail = "DELETED103@EXAMPLE.TEST",
+                DisplayName = "Ẩn Danh",
+                SearchText = "AN DANH DELETED103@EXAMPLE.TEST",
+                RoleId = Role.UserId,
+                IsActive = false,
+                EmailConfirmed = true,
+                DeletedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now,
+                Version = 1,
+            });
             var post1 = new Post
             {
                 Title = "Bài cũ 1", Excerpt = "Tóm tắt", Content = "<p>Nội dung</p><script>alert(1)</script>",
@@ -103,10 +119,24 @@ public sealed class BlogModuleTests
                 Author = "legacy@example.test", AuthorId = null, CategoryId = 1, Status = PostStatus.Published,
                 PublishedAt = now, UpdatedAt = now, Version = 2
             };
-            db.Posts.AddRange(post1, post2);
+            var post3 = new Post
+            {
+                Title = "Bài cũ 3", Excerpt = "Tóm tắt 3", Content = "<p>Nội dung 3</p>",
+                Author = "deleted103@example.test", AuthorId = 103, CategoryId = 1, Status = PostStatus.Published,
+                PublishedAt = now, UpdatedAt = now, Version = 1
+            };
+            var post4 = new Post
+            {
+                Title = "Bài snapshot cũ", Excerpt = "Tóm tắt 4", Content = "<p>Nội dung 4</p>",
+                Author = "Snapshot Cũ", AuthorId = 101, CategoryId = 1, Status = PostStatus.Published,
+                PublishedAt = now, UpdatedAt = now, Version = 1
+            };
+            db.Posts.AddRange(post1, post2, post3, post4);
             await db.SaveChangesAsync();
             p1 = post1.Id;
             p2 = post2.Id;
+            p3 = post3.Id;
+            p4 = post4.Id;
 
             await db.Database.ExecuteSqlRawAsync("CREATE TABLE __LegacyPostTags (PostId INTEGER PRIMARY KEY, TagsJson TEXT NOT NULL);");
             await db.Database.ExecuteSqlInterpolatedAsync(
@@ -123,7 +153,7 @@ public sealed class BlogModuleTests
             Assert.Equal(2, first.LegacyRowsRead);
             Assert.Equal(2, first.LegacyPostsMigrated);
             Assert.True(first.MergedDuplicateVariants >= 2);
-            Assert.Equal(2, first.PostsUpdated);
+            Assert.Equal(4, first.PostsUpdated);
 
             // Chạy lần hai phải hội tụ: 0 UPDATE, không trùng liên kết.
             var second = await BlogBackfill.RunAsync(db, html, null, CancellationToken.None);
@@ -137,8 +167,13 @@ public sealed class BlogModuleTests
         {
             var loaded1 = await verify.Posts.AsNoTracking().SingleAsync(p => p.Id == p1);
             var loaded2 = await verify.Posts.AsNoTracking().SingleAsync(p => p.Id == p2);
-            Assert.Equal("Thành viên 101", loaded1.Author);
-            Assert.Equal("Ban biên tập", loaded2.Author);
+            var loaded3 = await verify.Posts.AsNoTracking().SingleAsync(p => p.Id == p3);
+            var loaded4 = await verify.Posts.AsNoTracking().SingleAsync(p => p.Id == p4);
+            Assert.Equal("An", loaded1.Author);
+            Assert.Equal(101, loaded1.AuthorId);
+            Assert.Equal("Thành viên", loaded2.Author);
+            Assert.Equal("Thành viên 103", loaded3.Author);
+            Assert.Equal("Snapshot Cũ", loaded4.Author);
             Assert.DoesNotContain("<script>", loaded1.Content, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(3, loaded1.Version); // Backfill không tự tăng Version.
             Assert.Equal(SearchKey.From("Bài cũ 1"), loaded1.SearchTitle);

@@ -13,7 +13,7 @@ import 'prismjs/components/prism-sql';
 import 'prismjs/components/prism-python';
 import 'prismjs/components/prism-bash';
 import 'prismjs/components/prism-json';
-import { postsApi, formatPostDate } from '../api/posts';
+import { postsApi, formatPostDate, formatPublicAuthor } from '../api/posts';
 import { apiError } from '../api/client';
 import { ConfirmDialog } from '../shared';
 import PostComments from '../features/blog/PostComments';
@@ -156,7 +156,7 @@ function PostDetail() {
             <p className="post-meta">
               <span>📅</span> {formatPostDate(post.publishedAt)}
               <span className="separator">•</span>
-              <span>👤</span> {post.author}
+              <span>👤</span> {formatPublicAuthor(post.author, post.authorId)}
             </p>
 
             <div className="post-tags">

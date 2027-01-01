@@ -1,4 +1,4 @@
-import { formatPostDate } from '../api/posts';
+import { formatPostDate, formatPublicAuthor } from '../api/posts';
 import { Link } from 'react-router-dom';
 
 function PostCard({ post }) {
@@ -23,7 +23,7 @@ function PostCard({ post }) {
         <p className="post-meta">
           <span>📅</span> {formatPostDate(post.publishedAt)}
           <span className="separator">•</span>
-          <span>👤</span> {post.author}
+          <span>👤</span> {formatPublicAuthor(post.author, post.authorId)}
         </p>
       </div>
 

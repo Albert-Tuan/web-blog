@@ -29,7 +29,7 @@ public sealed class TestPremiumReader : IPremiumReader
 {
     public Func<int, DateTime, CancellationToken, Task<DateTime?>> Handler { get; set; } =
         (userId, _, _) => Task.FromResult<DateTime?>(
-            userId == 102 ? new DateTime(2027, 1, 20, 0, 0, 0, DateTimeKind.Utc) : null);
+            userId == 102 ? new DateTime(2030, 1, 20, 0, 0, 0, DateTimeKind.Utc) : null);
 
     public int CallCount { get; private set; }
 
@@ -60,7 +60,7 @@ public sealed class TestWriteFaultHook : IBlogWriteFaultHook
 /// </summary>
 public sealed class BlogHost : WebApplicationFactory<Program>
 {
-    public static readonly DateTime DefaultUtc = new(2026, 12, 30, 0, 0, 0, DateTimeKind.Utc);
+    public static readonly DateTime DefaultUtc = new(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     public const string TestPassword = "Blog test passphrase 2026!";
 
     private readonly string database = Path.Combine(Path.GetTempPath(), $"blog-tests-{Guid.NewGuid():N}.db");
