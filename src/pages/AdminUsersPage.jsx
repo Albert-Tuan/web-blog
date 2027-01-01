@@ -13,21 +13,21 @@ const USER_SORTS = [
   { value: 'email|desc', label: 'Email Z–A' },
 ];
 
+const STATUS_FILTER = { key: 'isActive', label: 'Trạng thái', options: [{ value: 'true', label: 'Đang hoạt động' }, { value: 'false', label: 'Đã khóa' }] };
+
 const USER_FILTERS = [
   { key: 'role', label: 'Vai trò', options: [{ value: 'User', label: 'User' }, { value: 'Admin', label: 'Admin' }] },
-  { key: 'isActive', label: 'Trạng thái', options: [{ value: 'true', label: 'Đang hoạt động' }, { value: 'false', label: 'Đã khóa' }] },
+  STATUS_FILTER,
   { key: 'emailConfirmed', label: 'Xác minh email', options: [{ value: 'true', label: 'Đã xác nhận' }, { value: 'false', label: 'Chưa xác nhận' }] },
 ];
 
 const ADMIN_ALLOWED = ['search', 'isActive', 'sort', 'page', 'pageSize'];
 const USER_ALLOWED = ['search', 'role', 'isActive', 'emailConfirmed', 'sort', 'page', 'pageSize'];
 
-const ADMIN_FILTERS = [
-  { key: 'isActive', label: 'Trạng thái', options: [{ value: 'true', label: 'Đang hoạt động' }, { value: 'false', label: 'Đã khóa' }] },
-];
+const ADMIN_FILTERS = [STATUS_FILTER];
 
 // Đồng bộ mọi tham số query (search/filter/page/sort) với URL để refresh giữ nguyên trạng thái.
-function useQueryState(allowed) {
+function useQueryState(allowed, onQueryChange) {
   const [params, setParams] = useSearchParams();
   const query = useMemo(() => {
     const out = {};
@@ -38,6 +38,7 @@ function useQueryState(allowed) {
     return out;
   }, [params, allowed]);
   const setQuery = useCallback(patch => {
+    onQueryChange();
     const next = new URLSearchParams(params);
     if (patch.reset) {
       for (const key of allowed) next.delete(key);
@@ -48,18 +49,18 @@ function useQueryState(allowed) {
     for (const [key, value] of Object.entries(patch)) {
       if (key === 'sort') continue;
       if (value === '' || value === undefined || value === null) next.delete(key);
-      else next.set(key, String(value));
+      else next.set(key, typeof value === 'string' && key === 'search' ? value.trim() : String(value));
     }
     // Đổi filter/search/sort/pageSize quay về trang 1.
     if (changedKeys.some(key => key !== 'page')) next.delete('page');
     setParams(next, { replace: true });
-  }, [params, setParams, allowed]);
+  }, [params, setParams, allowed, onQueryChange]);
   return [query, setQuery];
 }
 
 function apiParams(query) {
   const result = { page: query.page || '1', pageSize: query.pageSize || '10' };
-  if (query.search) result.search = query.search;
+  if (query.search) result.search = query.search.trim();
   if (query.sort) {
     const [sortBy, sortOrder] = query.sort.split('|');
     if (sortBy && sortOrder) { result.sortBy = sortBy; result.sortOrder = sortOrder; }
@@ -133,7 +134,7 @@ function EditDialog({ open, title, fields, value, onChange, onSubmit, onCancel, 
               {field.type === 'select' ? (
                 <select name={field.name} value={value[field.name] ?? ''} disabled={busy}
                   onChange={event => onChange({ ...value, [field.name]: event.target.value })}>
-                  {field.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  {field.options.map(option => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}
                 </select>
               ) : (
                 <input name={field.name} type={field.type || 'text'} value={value[field.name] ?? ''}
@@ -156,7 +157,6 @@ function EditDialog({ open, title, fields, value, onChange, onSubmit, onCancel, 
 
 // Trang dùng chung cho /admin/users (toàn hệ thống) và /admin/admins (cố định role Admin).
 export default function AdminUsersPage({ onlyAdmin = false }) {
-  const [query, setQuery] = useQueryState(onlyAdmin ? ADMIN_ALLOWED : USER_ALLOWED);
   const [data, setData] = useState(null);
   const [listError, setListError] = useState('');
   const [dialog, setDialog] = useState(null);
@@ -167,8 +167,9 @@ export default function AdminUsersPage({ onlyAdmin = false }) {
   const [requestEpoch, setRequestEpoch] = useState(0);
   const { busy, error, setError, run } = useAdminRequest();
 
+  const clearNotice = useCallback(() => setNotice(''), []);
+  const [query, setQuery] = useQueryState(onlyAdmin ? ADMIN_ALLOWED : USER_ALLOWED, clearNotice);
   const requestKey = JSON.stringify(apiParams(query));
-  const [noticeKey, setNoticeKey] = useState(requestKey);
   const [debouncedKey, setDebouncedKey] = useState(requestKey);
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedKey(requestKey), 300);
@@ -189,7 +190,7 @@ export default function AdminUsersPage({ onlyAdmin = false }) {
     return () => controller.abort();
   }, [onlyAdmin, debouncedKey, requestEpoch, setQuery]);
 
-  const refresh = () => { setNotice(''); setListError(''); setRequestEpoch(epoch => epoch + 1); };
+  const refresh = () => { setListError(''); setRequestEpoch(epoch => epoch + 1); };
 
   // Thao tác bất đồng bộ: luôn đọc lại dòng mới nhất theo id để lấy Version thực tế.
   const latestItem = async id => {
@@ -217,12 +218,12 @@ export default function AdminUsersPage({ onlyAdmin = false }) {
         const response = await adminApi.resetAdminPassword(target.id, { newPassword: form.newPassword, version: Number(target.version) });
         const warning = response?.data?.warning;
         if (warning === 'password_changed_mail_unavailable') {
-          setDialog(null); refresh(); setNoticeKey(requestKey);
+          setDialog(null); refresh();
           setNotice('Đã đổi mật khẩu và thu hồi phiên, nhưng không gửi được email thông báo. Vui lòng báo cho người dùng qua kênh khác.');
           return;
         }
       }
-      setDialog(null); refresh(); setNoticeKey(requestKey); setNotice('Thao tác đã được thực hiện.');
+      setDialog(null); setNotice('Thao tác đã được thực hiện.'); refresh();
     };
     await run(action);
   };
@@ -250,7 +251,7 @@ export default function AdminUsersPage({ onlyAdmin = false }) {
       if (kind === 'delete') await adminApi.deleteUser(current.id, current.version);
       else if (kind === 'active') await adminApi.setActive(current.id, { isActive: !current.isActive, version: current.version });
       else if (kind === 'role') await adminApi.setRole(current.id, { role: confirmForm.role, version: current.version });
-      setConfirm(null); refresh(); setNoticeKey(requestKey); setNotice('Thao tác đã được thực hiện.');
+      setConfirm(null); setNotice('Thao tác đã được thực hiện.'); refresh();
     });
   };
 
@@ -261,7 +262,7 @@ export default function AdminUsersPage({ onlyAdmin = false }) {
         <h1>{onlyAdmin ? 'Quản trị Admin' : 'Quản lý người dùng'}</h1>
         {onlyAdmin && <button type="button" className="dd-btn" disabled={busy} onClick={() => openFor('create')}>Thêm Admin</button>}
       </div>
-      {notice && noticeKey === requestKey && <p role="status" className="dd-state">{notice}</p>}
+      {notice && <p role="status" className="dd-state">{notice}</p>}
       <ListToolbar query={query} onChange={setQuery}
         filters={onlyAdmin ? ADMIN_FILTERS : USER_FILTERS}
         sorts={USER_SORTS} />
