@@ -97,9 +97,6 @@ public sealed class ChangePasswordRequest : IValidatableObject
 /// <summary>Đặt mật khẩu lần đầu cho tài khoản Google-only sau proof xác minh Google (Spec I4.5).</summary>
 public sealed class SetupPasswordRequest : IValidatableObject
 {
-    [Required(ErrorMessage = "Mã xác minh Google là bắt buộc."), StringLength(128)]
-    public string Proof { get; set; } = "";
-
     [Required(ErrorMessage = "Vui lòng nhập mật khẩu mới."), StringLength(128)]
     public string NewPassword { get; set; } = "";
 

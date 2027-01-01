@@ -128,7 +128,7 @@ internal sealed class GoogleOAuthTestProvider : IDisposable
     public void Dispose()
     {
         cts.Cancel();
-        listener.Stop();
+        if (listener.IsListening) listener.Stop();
         listener.Close();
     }
 }

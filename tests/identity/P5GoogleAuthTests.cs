@@ -320,46 +320,80 @@ public class P5GoogleAuthTests
         Assert.Equal(0, await db.Users.CountAsync());
     }
 
-    [Fact]
-    public async Task Local_session_can_link_unlink_and_cannot_unlink_last_method()
+    private static async Task LoginLocalOwnerAsync(GoogleHost host)
     {
-        await using var host = await new GoogleHost().StartAsync();
-        // Seed hồ sơ đã xác minh email rồi đăng nhập local thật để có phiên + reauth claim.
+        await host.StartAsync();
         await SeedUserAsync(host.Base, "owner@example.test", "Local Owner");
-        var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login",
+        using var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login",
             new { email = "owner@example.test", password = P11Host.Password });
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+    }
 
-        // Đăng nhập local vừa xác thực mật khẩu → có reauth claim cho phiên này.
-        var linkStatusFirst = await host.SendAsync(HttpMethod.Get, "/api/me/google/link", null);
-        Assert.Equal(HttpStatusCode.OK, linkStatusFirst.StatusCode);
-        var emailOnlyLogin = await host.SendAsync(HttpMethod.Post, "/api/auth/login",
-            new { email = "owner@example.test", password = P11Host.Password });
-        Assert.Equal(HttpStatusCode.OK, emailOnlyLogin.StatusCode);
-        var missing = await host.SendAsync(HttpMethod.Post, "/api/me/google/link", null);
-        Assert.Equal(HttpStatusCode.OK, missing.StatusCode);
+    [Fact]
+    public async Task Recent_local_password_login_links_google_to_existing_owner()
+    {
+        await using var host = new GoogleHost();
+        await LoginLocalOwnerAsync(host);
+        using var initial = await host.SendAsync(HttpMethod.Get, "/api/me/google/link", null);
+        Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+        var state = await JsonAsync(initial);
+        Assert.True(IsJsonTrue(state["hasPassword"]));
+        Assert.Equal(JsonValueKind.False, ((JsonElement)state["linked"]!).ValueKind);
+        await using (var before = await host.Base.OpenDbAsync())
+            Assert.False(await before.ExternalLogins.AnyAsync());
 
-        // Đăng nhập lại bằng mật khẩu để lấy claim reauth=password.
-        var reauth = await host.SendAsync(HttpMethod.Post, "/api/auth/login",
-            new { email = "owner@example.test", password = P11Host.Password });
-        Assert.Equal(HttpStatusCode.OK, reauth.StatusCode);
-        var linkStart = await host.SendAsync(HttpMethod.Post, "/api/me/google/link", null);
+        using var linkStart = await host.SendAsync(HttpMethod.Post, "/api/me/google/link", null);
         Assert.Equal(HttpStatusCode.OK, linkStart.StatusCode);
         var startUrl = (await JsonAsync(linkStart))["startUrl"]!.ToString()!;
         host.Provider.Resolve = _ => ("link-sub-owner", "owner@example.test", true, "Local Owner");
         using var complete = await host.RunOAuthAsync(startUrl);
+        Assert.Equal(HttpStatusCode.Redirect, complete.StatusCode);
         Assert.Equal("/auth/complete?linked=ok", new Uri(SiteOrigin + complete.Headers.Location!.OriginalString).PathAndQuery);
 
-        var status = await host.SendAsync(HttpMethod.Get, "/api/me/google/link", null);
+        using var status = await host.SendAsync(HttpMethod.Get, "/api/me/google/link", null);
+        Assert.Equal(HttpStatusCode.OK, status.StatusCode);
         var statusJson = await JsonAsync(status);
         Assert.True(IsJsonTrue(statusJson["linked"]));
         Assert.True(IsJsonTrue(statusJson["hasPassword"]));
         Assert.True(IsJsonTrue(statusJson["canUnlink"]));
+        await using var db = await host.Base.OpenDbAsync();
+        var link = await db.ExternalLogins.SingleAsync();
+        Assert.Equal((await db.Users.SingleAsync()).Id, link.UserId);
+        Assert.Equal("Google", link.Provider);
+        Assert.Equal("link-sub-owner", link.Subject);
+    }
 
-        var unlink = await host.SendAsync(HttpMethod.Delete, "/api/me/google/link", null);
+    [Fact]
+    public async Task Owner_with_local_password_can_unlink_existing_google_login()
+    {
+        await using var host = new GoogleHost();
+        await LoginLocalOwnerAsync(host);
+        await using (var before = await host.Base.OpenDbAsync())
+        {
+            var owner = await before.Users.SingleAsync();
+            Assert.NotNull(owner.PasswordHash);
+            before.ExternalLogins.Add(new WebBlog.Api.Modules.Identity.Models.ExternalLogin
+            {
+                UserId = owner.Id, Provider = "Google", Subject = "unlink-owner", CreatedAt = owner.CreatedAt
+            });
+            await before.SaveChangesAsync();
+        }
+        using var unlink = await host.SendAsync(HttpMethod.Delete, "/api/me/google/link", null);
         Assert.Equal(HttpStatusCode.NoContent, unlink.StatusCode);
+        using var profile = await host.SendAsync(HttpMethod.Get, "/api/me/profile", null);
+        Assert.Equal(HttpStatusCode.OK, profile.StatusCode);
+        var current = await JsonAsync(profile);
+        Assert.Equal("owner@example.test", current["email"]?.ToString());
+        Assert.True(IsJsonTrue(current["hasPassword"]));
+        using var status = await host.SendAsync(HttpMethod.Get, "/api/me/google/link", null);
+        Assert.Equal(HttpStatusCode.OK, status.StatusCode);
+        var state = await JsonAsync(status);
+        Assert.True(IsJsonTrue(state["hasPassword"]));
+        Assert.Equal(JsonValueKind.False, ((JsonElement)state["linked"]!).ValueKind);
+        Assert.Equal(JsonValueKind.False, ((JsonElement)state["canUnlink"]!).ValueKind);
         await using var db = await host.Base.OpenDbAsync();
         Assert.Equal(0, await db.ExternalLogins.CountAsync());
+        Assert.NotNull((await db.Users.SingleAsync()).PasswordHash);
     }
 
     [Fact]
@@ -388,25 +422,13 @@ public class P5GoogleAuthTests
         using var complete = await host.RunOAuthAsync(startUrl);
         Assert.Equal(HttpStatusCode.Redirect, complete.StatusCode);
         var location = new Uri(SiteOrigin + complete.Headers.Location!.OriginalString).PathAndQuery;
-        Assert.Equal("/account/password?setup=1", location);
+        Assert.Equal("/account?setup=1", location);
         var cookies = string.Join(";", host.Cookies.GetCookies(new Uri(SiteOrigin)).Cast<Cookie>().Select(c => $"{c.Name}={c.Value}"));
         Assert.Contains("WebBlog.Proof=", cookies);
 
-        // Proof phải khớp phiên; sai proof bị từ chối và không tiêu thụ token sai.
-        var bad = await host.SendAsync(HttpMethod.Post, "/api/me/password/setup",
-            new { proof = "wrong-proof", newPassword = "My new strong passphrase 2026!" });
-        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
-        Assert.Equal("proof_invalid", (await JsonAsync(bad))["code"]?.ToString());
-
-        // Cần lấy nonce từ challenge redirect (state do handler ký, không lộ).
-        using var setupAgain = await host.SendAsync(HttpMethod.Post, "/api/me/password/setup-start", null);
-        using var againComplete = await host.RunOAuthAsync((await JsonAsync(setupAgain))["startUrl"]!.ToString()!);
-        Assert.Equal("/account/password?setup=1", new Uri(SiteOrigin + againComplete.Headers.Location!.OriginalString).PathAndQuery);
-
-        // Proof nằm trong session cookie do server lưu (băm). Kiểm luồng bằng cách đọc từ session store nội bộ.
-        var proof = await ExtractProofAsync(host);
+        // Không có proof trong request: server lưu proof trong session gắn user/session/subject/purpose.
         var setPassword = await host.SendAsync(HttpMethod.Post, "/api/me/password/setup",
-            new { proof, newPassword = "My new strong passphrase 2026!" });
+            new { newPassword = "My new strong passphrase 2026!" });
         Assert.Equal(HttpStatusCode.NoContent, setPassword.StatusCode);
 
         await using var db = await host.Base.OpenDbAsync();
@@ -415,43 +437,4 @@ public class P5GoogleAuthTests
         Assert.Equal(0, await db.AuthSessions.CountAsync(s => s.UserId == me.Id));
     }
 
-    /// <summary>
-    /// Đọc proof đã lưu trong phiên thật của test host bằng ISessionStore (chỉ dành cho kiểm thử).
-    /// Không thêm endpoint hay cơ chế đọc proof vào production.
-    /// </summary>
-    private static async Task<string> ExtractProofAsync(GoogleHost host)
-    {
-        await using var scope = host.Factory.Services.CreateAsyncScope();
-        var cache = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>();
-        // .NET 10 DistributedMemoryCache → MemoryCache._coherentState._stringEntries.
-        var memCache = cache.GetType().GetField("_memCache",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(cache)
-            ?? throw new InvalidOperationException("Test session cache not found.");
-        var coherent = memCache.GetType().GetField("_coherentState",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(memCache);
-        var entries = coherent?.GetType().GetField("_stringEntries",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(coherent)
-            ?? throw new InvalidOperationException("Test session cache entries not found.");
-        if (entries is not System.Collections.IDictionary dictionary)
-            throw new InvalidOperationException("Test session cache entries type unsupported.");
-        foreach (System.Collections.DictionaryEntry entry in dictionary)
-        {
-            var value = entry.Value?.GetType().GetProperty("Value")?.GetValue(entry.Value);
-            var bytes = value as byte[];
-            if (bytes is null) continue;
-            var text = System.Text.Encoding.UTF8.GetString(bytes);
-            const string marker = "GoogleSetupProof";
-            var index = text.IndexOf(marker, StringComparison.Ordinal);
-            if (index >= 0)
-            {
-                // BINARYPROOF 1 byte length (0x6D = 109) rồi đến payload dạng "1|sessionId|subject|expires|nonce".
-                var start = text.IndexOf('|', index) - 1;
-                if (start < index) continue;
-                var fields = text[start..].Split('|');
-                if (fields.Length == 5 && fields[0].Length == 1 && char.IsDigit(fields[0][0]))
-                    return fields[4];
-            }
-        }
-        throw new InvalidOperationException("GoogleSetupProof not found in test session.");
-    }
 }

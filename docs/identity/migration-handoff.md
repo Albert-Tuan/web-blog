@@ -1,6 +1,10 @@
 # Bàn giao migration cho TV3
 
-TV1 **không** tạo migration hay snapshot. Tài liệu này tách rõ việc TV3 làm trong migration và việc TV1 làm bằng CLI, kèm trình tự triển khai. Mọi bước là kế hoạch trên bản sao thử nghiệm; chưa chạy trên dữ liệu thật.
+TV3 sở hữu migration và snapshot. TV1 sở hữu backfill Identity. Đã kiểm trên SQLite tạm, chưa chạy trên dữ liệu thật. Các bước dưới đây là hợp đồng nghiệm thu.
+
+**Batch 02.** Trên DB nâng từ F0, migration P5 giữ EmailConfirmed=false (QA-01). Login đúng mật khẩu trả 403 email_unconfirmed. Sau resend và xác minh, mật khẩu gốc dùng được. Không suy ra trạng thái các DB đã áp dụng phiên bản migration cũ. TV3 cần đối soát riêng vì EF không chạy lại migration đã có trong history.
+
+**QA-02 còn mở.** SQL ghép tên và email vào SearchText trước backfill. TL yêu cầu chuỗi rỗng tại bước này. CLI chuẩn hóa khóa tìm kiếm và lần chạy thứ hai giữ nguyên dữ liệu. TV2/TV3 cần quyết định cách xử lý email lịch sử trong Post.Author (QA-04).
 
 ## Phân chia trách nhiệm (D20)
 
@@ -42,7 +46,7 @@ Bắt buộc theo đúng thứ tự dưới. Không copy riêng file `.db` khi c
 3. **Xác minh khả năng đọc/khôi phục bản backup**: mở file backup chỉ đọc, chạy `PRAGMA integrity_check`, đếm vài bảng chính.
 4. **Migration** (seed role, cột mới, FK, bảng mới, PasswordHash nullable).
 5. **Identity backfill**: `--task backfill` (TV1).
-6. **Blog backfill**: `BlogModule.BackfillAsync` khi đã ghép (TV2/TV1).
+6. Cùng lệnh backfill gọi tiếp BlogModule và ServicesModule. Mỗi module chịu trách nhiệm về dữ liệu của mình.
 7. **Kiểm tra FK, dữ liệu và session** bằng truy vấn chỉ đọc bên dưới.
 8. **Khởi động ứng dụng.**
 9. **Nếu lỗi**: dừng, khôi phục bản backup **và** code tương thích với bản backup đó, sửa rồi lặp lại từ bước 1.
@@ -139,8 +143,8 @@ Lưu ý: `DisplayName` mặc định cho tài khoản cũ phải đúng `'Thành
 
 ### CHECK trong migration (TV3)
 
-EF Fluent API đã khai 21 CHECK trong model; migration do TV3 sinh phải chứa đúng chúng (SQLite rebuild bảng). Trạng thái hiện tại: **EF model verified, EnsureCreated verified, official migration pending TV3, migration upgrade chưa được nghiệm thu**. Test cần chạy lại khi migration thật có: toàn bộ P16 CHECK tests trên DB tạo bằng `Migrate` thay vì `EnsureCreated`, ca `CliTaskTests.Migrate_creates_the_schema_then_exits`, và `dotnet ef migrations has-pending-model-changes` phải hết pending.
+Migration P5 đã có 21 CHECK. REL-03 xác nhận từng điều kiện trên DB fresh và F0 upgrade bằng ghi hợp lệ và ghi vi phạm, kiểm đúng tên và mã SQLite. P16 kiểm model qua EnsureCreated, riêng P16-14 so với mã migration F0 lịch sử. Xem [ma trận 04B](../qa/tv1-reliability-04b.md). QA-02 vẫn làm smoke báo lỗi trước backfill.
 
 ## Ranh giới P1 register 201 / P2 register 202
 
-P1 vẫn 201 + phiên để smoke cũ không đổi. P2 bật 202 + mail + chặn `email_unconfirmed`; TV3 cập nhật cả hai smoke và cấu hình mail/Google khi đó. Chi tiết chuyển đổi ở trên và trong [api-contract.md](api-contract.md).
+F0/P1 là mốc lịch sử. P2–P5 dùng 202, không cấp phiên sau đăng ký. Smoke đã dùng quy trình xác minh. TV3 phụ trách mail và cấu hình triển khai.
