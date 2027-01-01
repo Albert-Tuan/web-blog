@@ -124,11 +124,13 @@ test('Responsive 6 viewport x 6 route: nav mobile, toolbar, bảng, overflow, m�
       const safeColor = await firstRow.locator('.dd-row-actions > button').first().evaluate(el => getComputedStyle(el).backgroundColor);
       const mt = firstRow.getByRole('button', { name: 'Thao tác' });
       await mt.click();
-      const dangerColor = await firstRow.locator('[role="menuitem"].dd-btn-danger').evaluate(el => getComputedStyle(el).backgroundColor);
+      const menu = page.locator('[role="menu"]');
+      await menu.waitFor({ state: 'visible' });
+      const dangerColor = await menu.locator('[role="menuitem"].dd-btn-danger').evaluate(el => getComputedStyle(el).backgroundColor);
       expect(dangerColor, 'UI-04 màu destructive khác secondary').not.toBe(safeColor);
-      const menuItems = await firstRow.locator('[role="menuitem"]').count();
+      const menuItems = await menu.locator('[role="menuitem"]').count();
       expect(menuItems, 'UI-R2 menu chứa thao tác phụ').toBeGreaterThanOrEqual(3);
-      await mt.click();
+      await page.keyboard.press('Escape');
     }
     await context.close();
   }

@@ -39,7 +39,7 @@ test('HTTP 200 warning: đổi mật khẩu thành công, không retry, giữ th
     const row = page.locator('tbody tr', { hasText: targetEmail });
     await expect(row).toHaveCount(1);
     await row.getByRole('button', { name: 'Thao tác' }).click();
-    await row.getByRole('menuitem', { name: 'Đặt lại mật khẩu' }).click();
+    await page.getByRole('menuitem', { name: 'Đặt lại mật khẩu' }).click();
     await page.getByLabel('Mật khẩu mới').fill(replacement);
 
     const resetRequests = [];

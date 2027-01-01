@@ -43,16 +43,16 @@ test('UI-R1/R2 mobile card: thông tin đầy đủ, tối đa 3 thao tác trự
   await expect(card.getByRole('button', { name: 'Chi tiết' })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Thao tác' })).toBeVisible();
   // Secondary actions only inside the menu (closed menu => not visible).
-  await expect(card.getByRole('menuitem', { name: 'Chỉnh sửa' })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Chỉnh sửa' })).toHaveCount(0);
   await card.getByRole('button', { name: 'Thao tác' }).click();
-  await expect(card.getByRole('menuitem', { name: 'Chỉnh sửa' })).toBeVisible();
-  await expect(card.getByRole('menuitem', { name: 'Đổi vai trò' })).toBeVisible();
-  await expect(card.getByRole('menuitem', { name: 'Xóa mềm' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Chỉnh sửa' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Đổi vai trò' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Xóa mềm' })).toBeVisible();
   // Name wrapping: the card is not squeezed into one word per line.
   const nameHeight = await card.locator('.dd-cell-name').evaluate(el => el.getBoundingClientRect().height);
   expect(nameHeight).toBeLessThan(120);
   await page.keyboard.press('Escape');
-  await expect(card.getByRole('menuitem', { name: 'Chỉnh sửa' })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Chỉnh sửa' })).toHaveCount(0);
 });
 
 test('UI-R2 menu dòng cuối mở lên trên và không bị cắt; chỉ một menu mở', async ({ page }) => {
@@ -63,8 +63,9 @@ test('UI-R2 menu dòng cuối mở lên trên và không bị cắt; chỉ một
   await expect(rows.first()).toBeVisible();
   const last = rows.last();
   await last.getByRole('button', { name: 'Thao tác' }).click();
-  await expect(last.getByRole('menuitem', { name: 'Xóa mềm' })).toBeVisible();
-  const menuBox = await last.locator('.dd-action-menu-list').boundingBox();
+  const menu = page.locator('[role="menu"]');
+  await expect(menu.getByRole('menuitem', { name: 'Xóa mềm' })).toBeVisible();
+  const menuBox = await menu.boundingBox();
   expect(menuBox.y).toBeGreaterThanOrEqual(0);
   expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(812);
   await page.keyboard.press('Escape');
@@ -175,4 +176,116 @@ test('CODE-02/03 profile: GET 503 có Thử lại; lưu giữ thông báo, cập
   await page.reload();
   await page.getByRole('button', { name: 'Xem / chỉnh sửa hồ sơ' }).click();
   await expect(page.getByLabel('Tên hiển thị', { exact: true })).toHaveValue('Tên Polish Mới');
+});
+
+// POLISH-01: Portal dropdown không bị ancestor cắt; hit-testing + click thật từng mục.
+test('POLISH-01 menu Portal hiển thị đầy đủ, hit-test và click thật từng mục trên 6 viewport', async ({ browser }) => {
+  const viewports = [
+    { width: 375, height: 812 }, { width: 390, height: 844 }, { width: 768, height: 1024 },
+    { width: 812, height: 375 }, { width: 1024, height: 768 }, { width: 1440, height: 900 },
+  ];
+  for (const viewport of viewports) {
+    const context = await browser.newContext({ viewport });
+    const page = await context.newPage();
+    await page.setViewportSize(viewport);
+    await login(page, adminEmail, true);
+    // Fixture có 3 tài khoản polish-* → kiểm tra hàng đầu, giữa, cuối; sau đó 1 và 2 bản ghi.
+    for (const search of ['', 'polish-long', 'polish-admin', 'polish-member']) {
+      const url = servers.web + '/admin/users' + (search ? '?search=' + encodeURIComponent(search) : '');
+      await page.goto(url, { waitUntil: 'networkidle' });
+      const rows = page.locator('tbody tr');
+      const count = await rows.count();
+      if (!count) continue;
+      const targets = [...new Set([0, Math.floor(count / 2), count - 1])];
+      for (const index of targets) {
+        const row = rows.nth(index);
+        const trigger = row.getByRole('button', { name: 'Thao tác' });
+        await trigger.click();
+        const menu = page.locator('[role="menu"]');
+        await expect(menu).toHaveCount(1);
+        await expect(menu).toHaveAttribute('style', /position: fixed/);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const items = menu.getByRole('menuitem');
+        const itemCount = await items.count();
+        expect(itemCount, `${viewport.width}x${viewport.height} menu items`).toBeGreaterThanOrEqual(3);
+        const menuBox = await menu.boundingBox();
+        expect(menuBox.y, 'menu không vượt trên viewport').toBeGreaterThanOrEqual(0);
+        expect(menuBox.x, 'menu không vượt trái viewport').toBeGreaterThanOrEqual(0);
+        expect(menuBox.x + menuBox.width, 'menu không vượt phải viewport').toBeLessThanOrEqual(viewport.width + 1);
+        expect(menuBox.y + menuBox.height, 'menu không vượt dưới viewport').toBeLessThanOrEqual(viewport.height + 1);
+        for (let i = 0; i < itemCount; i++) {
+          const item = items.nth(i);
+          const label = (await item.innerText()).trim();
+          await expect(item).toBeVisible();
+          const b = await item.boundingBox();
+          expect(b, `${viewport.width}x${viewport.height} boundingBox ${label}`).toBeTruthy();
+          expect(b, `${label} boundingBox hữu hạn`).toBeTruthy();
+          // Hit testing tại 3 điểm bên trong phần tử phải trả đúng menuitem.
+          const hit = await page.evaluate(({ index, label }) => {
+            const item = document.querySelectorAll('[role="menu"] [role="menuitem"]')[index];
+            const r = item.getBoundingClientRect();
+            const pts = [[r.left + 4, r.top + r.height / 2], [r.left + r.width / 2, r.top + r.height / 2], [r.right - 4, r.top + r.height / 2]];
+            return pts.map(([px, py]) => {
+              if (!Number.isFinite(px) || !Number.isFinite(py)) return 'bad-point';
+              const el = document.elementFromPoint(px, py);
+              return el ? (el.closest('[role="menuitem"]')?.textContent?.trim() === label ? 'ok' : el.tagName + '.' + el.className) : 'null';
+            });
+          }, { index: i, label });
+          expect(hit, `${viewport.width}x${viewport.height} hit-test ${label}`).toEqual(['ok', 'ok', 'ok']);
+          // Click thật (không force) → mở dialog tương ứng rồi Hủy; không xóa dữ liệu.
+          await item.click();
+          if (label === 'Xóa mềm') {
+            await expect(page.getByRole('dialog')).toContainText('không đăng nhập lại được');
+          } else {
+            await expect(page.getByRole('dialog')).toBeVisible();
+          }
+          await page.getByRole('button', { name: 'Hủy' }).click();
+          await expect(page.getByRole('dialog')).toHaveCount(0);
+          // Mở lại menu cho item kế tiếp (đợi menu đóng hoàn toàn trước khi click).
+          await expect(page.locator('[role="menu"]')).toHaveCount(0);
+          await trigger.click();
+          await expect(page.locator('[role="menu"]')).toHaveCount(1);
+          await expect(items.nth(0)).toBeVisible();
+        }
+        await page.keyboard.press('Escape');
+        await expect(menu).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+      }
+    }
+    await context.close();
+  }
+});
+
+// POLISH-02: badge USER/ADMIN và ngày tạo không bị tách ký tự.
+test('POLISH-02 badge và ngày tạo nguyên dòng trên 768/812/900/1024/1440px', async ({ browser }) => {
+  for (const width of [768, 812, 900, 1024, 1440]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    const page = await context.newPage();
+    await login(page, adminEmail, true);
+    await page.goto(servers.web + '/admin/users', { waitUntil: 'networkidle' });
+    const metrics = await page.evaluate(() => {
+      const cells = [...document.querySelectorAll('.dd-users-table tbody tr .dd-badge, .dd-users-table tbody tr .dd-cell-created')];
+      return cells.map(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return {
+          text: el.textContent.trim(),
+          clientH: el.getBoundingClientRect().height,
+          lineH: parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.2,
+          rects: range.getClientRects().length,
+          cellH: el.parentElement.getBoundingClientRect().height,
+        };
+      });
+    });
+    expect(metrics.length, `width ${width} có badge/ngày`).toBeGreaterThan(0);
+    for (const m of metrics) {
+      expect(m.rects, `${width}px "${m.text}" một dòng`).toBe(1);
+      expect(m.clientH, `${width}px "${m.text}" chiều cao một dòng`).toBeLessThan(Math.max(m.lineH * 1.6, m.cellH + 1));
+    }
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `${width}px không tràn ngang`).toBeLessThanOrEqual(1);
+    const directCount = await page.locator('tbody tr').first().locator('.dd-row-actions > button, .dd-row-actions > .dd-action-menu > button').count();
+    expect(directCount, `${width}px tối đa 3 nút`).toBeLessThanOrEqual(3);
+    await context.close();
+  }
 });
