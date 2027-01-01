@@ -93,13 +93,15 @@ test('Khóa/mở khóa, đổi vai trò và xóa mềm có hộp thoại xác nh
   await expect(row).toContainText('Hoạt động');
 
   // Đổi vai trò User → Admin.
-  await row.getByRole('button', { name: 'Đổi vai trò' }).click();
+  await row.getByRole('button', { name: 'Thao tác' }).click();
+  await page.getByRole('menuitem', { name: 'Đổi vai trò' }).click();
   await expect(page.getByRole('dialog')).toContainText('thu hồi');
   await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
   await expect(row).toContainText('Admin');
 
-  // Xóa mềm.
-  await row.getByRole('button', { name: 'Xóa mềm' }).click();
+  // Xóa mềm (chỉ xuất hiện trong menu Thao tác, không trùng với nút trực tiếp).
+  await row.getByRole('button', { name: 'Thao tác' }).click();
+  await page.getByRole('menuitem', { name: 'Xóa mềm' }).click();
   await expect(page.getByRole('dialog')).toContainText('không đăng nhập lại được');
   await page.getByRole('button', { name: 'Xác nhận' }).click();
   await expect(row).toHaveCount(0);
@@ -120,7 +122,8 @@ test('409 stale_version và self_action hiển thị thông báo thân thiện, 
   // Tự thao tác trên tài khoản đăng nhập → 409 self_action.
   await page.goto(servers.web + '/admin/admins?search=admin-p4@example.test');
   const self = page.locator('tbody tr', { hasText: 'admin-p4@example.test' });
-  await self.getByRole('button', { name: 'Đổi vai trò' }).click();
+  await self.getByRole('button', { name: 'Thao tác' }).click();
+  await page.getByRole('menuitem', { name: 'Đổi vai trò' }).click();
   await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
   await expect(page.getByRole('alert')).toContainText('Không thể tự thao tác');
 });

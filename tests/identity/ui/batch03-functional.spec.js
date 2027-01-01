@@ -62,7 +62,8 @@ test('FE-01 DELETE gửi đúng Version đã xác nhận và xử lý stale_vers
   page.on('request', req => {
     if (req.url().includes('/api/admin/users/') && req.method() !== 'GET') requests.push({ method: req.method(), url: req.url() });
   });
-  await row.getByRole('button', { name: 'Xóa mềm' }).click();
+  await row.getByRole('button', { name: 'Thao tác' }).click();
+  await page.getByRole('menuitem', { name: 'Xóa mềm' }).click();
   await page.getByRole('button', { name: 'Xác nhận' }).click();
   await expect(row).toHaveCount(0);
   expect(requests.length).toBe(1);
@@ -80,7 +81,8 @@ test('FE-01 DELETE gửi đúng Version đã xác nhận và xử lý stale_vers
   page.on('request', req => {
     if (req.method() === 'DELETE' && req.url().includes('/api/admin/users/')) deletes.push(req.url());
   });
-  await staleRow.getByRole('button', { name: 'Xóa mềm' }).click();
+  await staleRow.getByRole('button', { name: 'Thao tác' }).click();
+  await page.getByRole('menuitem', { name: 'Xóa mềm' }).click();
   await page.getByRole('button', { name: 'Xác nhận' }).click();
   await expect(page.getByRole('alert')).toContainText('stale_version');
   expect(deletes.length).toBe(1);
@@ -297,7 +299,7 @@ test('FE-10 validation quản trị dùng minLength/maxLength và chặn submit 
 
   await page.goto(servers.web + '/admin/users?search=' + encodeURIComponent(targetEmail));
   await page.locator('tbody tr').first().getByRole('button', { name: 'Thao tác' }).click();
-  await page.getByRole('menuitem', { name: 'Sửa' }).click();
+  await page.getByRole('menuitem', { name: 'Chỉnh sửa' }).click();
   const edit = page.getByRole('dialog');
   expect(await edit.getByLabel('Tên hiển thị').getAttribute('minlength')).toBe('2');
   expect(await edit.getByLabel('Tên hiển thị').getAttribute('maxlength')).toBe('80');

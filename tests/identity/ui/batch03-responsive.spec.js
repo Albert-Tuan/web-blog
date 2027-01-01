@@ -81,7 +81,7 @@ test('Responsive 6 viewport x 6 route: nav mobile, toolbar, bảng, overflow, m�
     // UI-01: nav desktop 1440px chỉ một hàng.
     if (viewport.width === 1440) {
       const rows = await page.evaluate(() => {
-        const links = [...document.querySelectorAll('.navbar .nav-list > li > a')];
+        const links = [...document.querySelectorAll('.navbar .nav-list > li > a')].filter(a => a.getBoundingClientRect().height > 0);
         return new Set(links.map(a => Math.round(a.getBoundingClientRect().top))).size;
       });
       expect(rows, 'UI-01 desktop nav 1 hàng').toBe(1);
@@ -114,23 +114,23 @@ test('Responsive 6 viewport x 6 route: nav mobile, toolbar, bảng, overflow, m�
       await page.waitForURL(/\/admin\/users$/);
       await expect(page.getByRole('button', { name: 'Mở menu điều hướng' })).toHaveAttribute('aria-expanded', 'false');
     }
-    // UI-04 + UI-07: màu nút xóa khác nút thường, mật độ nút mỗi dòng được kiểm soát.
-    const colors = await page.evaluate(() => {
-      const safe = document.querySelector('tbody .dd-btn-ghost');
-      const danger = document.querySelector('tbody .dd-btn-danger');
-      if (!safe || !danger) return null;
-      return { safe: getComputedStyle(safe).backgroundColor, danger: getComputedStyle(danger).backgroundColor,
-        buttons: document.querySelectorAll('tbody tr:first-child .dd-row-actions > button').length,
-        overflowButtons: document.querySelectorAll('tbody tr:first-child .dd-action-menu-list button').length };
-    });
-    if (colors) {
-      expect(colors.danger, 'UI-04 màu destructive khác secondary').not.toBe(colors.safe);
-      // UI-07: thao tác phụ gom trong menu "Thao tác"; mở menu để kiểm tra đầy đủ chức năng.
-      const menuButton = page.locator('tbody tr').first().getByRole('button', { name: 'Thao tác' });
-      await menuButton.click();
-      const menuItems = await page.locator('tbody tr').first().locator('[role="menuitem"]').count();
-      expect(menuItems, 'UI-07 thao tác phụ vẫn đầy đủ').toBeGreaterThanOrEqual(3);
-      await menuButton.click();
+    // UI-R2/UI-04: nút nguy hiểm chỉ ở trong menu; đo màu sau khi mở menu.
+    // Đồng thời khẳng định tối đa 3 thao tác trực tiếp mỗi hàng (trên /admin/users);
+    // /admin/roles chỉ có một liên kết "Xem thành viên".
+    const firstRow = page.locator('tbody tr').first();
+    const directCount = await firstRow.locator('.dd-row-actions > button, .dd-row-actions > .dd-action-menu > button').count();
+    if (directCount > 0) {
+      expect(directCount, 'UI-R2 tối đa 3 thao tác trực tiếp').toBeLessThanOrEqual(3);
+      const safeColor = await firstRow.locator('.dd-row-actions > button').first().evaluate(el => getComputedStyle(el).backgroundColor);
+      const mt = firstRow.getByRole('button', { name: 'Thao tác' });
+      await mt.click();
+      const menu = page.locator('[role="menu"]');
+      await menu.waitFor({ state: 'visible' });
+      const dangerColor = await menu.locator('[role="menuitem"].dd-btn-danger').evaluate(el => getComputedStyle(el).backgroundColor);
+      expect(dangerColor, 'UI-04 màu destructive khác secondary').not.toBe(safeColor);
+      const menuItems = await menu.locator('[role="menuitem"]').count();
+      expect(menuItems, 'UI-R2 menu chứa thao tác phụ').toBeGreaterThanOrEqual(3);
+      await page.keyboard.press('Escape');
     }
     await context.close();
   }

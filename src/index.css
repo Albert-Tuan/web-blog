@@ -347,7 +347,7 @@ a:hover {
   font-weight: 700;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 900px) {
   .menu-toggle {
     display: block;
     margin: 0 auto;
@@ -1063,6 +1063,8 @@ a:hover {
   background: rgba(41, 41, 35, .45);
   display: flex; align-items: center; justify-content: center;
   padding: var(--dd-space-2);
+  /* Để menu "Thao tác" của dòng cuối không bị cắt bởi overflow-x của vùng danh sách. */
+  overflow-y: auto;
 }
 .dd-dialog {
   background: var(--dd-surface); color: var(--dd-text);
@@ -1086,17 +1088,65 @@ a:hover {
 .dd-detail-row dt { font-family: var(--font-label); font-size: .75rem; font-weight: 700; text-transform: uppercase; color: var(--on-surface-variant); }
 .dd-detail-row dd { margin: 0; overflow-wrap: anywhere; }
 
-/* Menu thao tác phụ trong dòng quản trị: UI-07 giảm mật độ nút, UI-08 khoảng cách đồng nhất */
+/* Menu thao tác phụ trong dòng quản trị: tối đa 3 thao tác trực tiếp mỗi hàng */
 .dd-row-actions { gap: var(--dd-space-1); flex-wrap: wrap; }
 .dd-action-menu { position: relative; display: inline-flex; }
 .dd-action-menu-list {
-  position: absolute; right: 0; top: calc(100% + 4px); z-index: 50;
+  z-index: 120;
   display: flex; flex-direction: column; gap: var(--dd-space-1);
   padding: var(--dd-space-1); background: var(--dd-surface);
   border: 1px solid var(--outline-variant); border-radius: var(--radius);
-  box-shadow: var(--shadow-layer-2); min-width: 170px;
+  box-shadow: var(--shadow-layer-2); min-width: 180px;
 }
-.dd-action-menu-list .dd-btn { text-align: left; }
+.dd-action-menu-list .dd-btn { text-align: left; width: 100%; }
+.dd-status { font-weight: 700; white-space: nowrap; }
+.dd-status.is-active { color: var(--dd-primary); }
+.dd-status.is-locked { color: var(--dd-danger); }
+.dd-badge, .dd-cell-created { white-space: nowrap; word-break: keep-all; overflow-wrap: normal; }
+.dd-users-table .dd-cell-name, .dd-users-table .dd-cell-email,
+.dd-roles-table .dd-cell-description { overflow-wrap: anywhere; word-break: normal; }
+.dd-users-table .dd-cell-actions { min-width: 235px; }
+
+/* UI-R3: Google sign-in — một divider, một nút chữ rõ ràng, không lặp tiêu đề */
+.dd-auth-divider { display: flex; align-items: center; gap: var(--dd-space-2); margin: var(--dd-space-3) 0 var(--dd-space-2); color: var(--on-surface-variant); font-size: .85rem; }
+.dd-auth-divider::before, .dd-auth-divider::after { content: ''; flex: 1; border-top: 1px solid var(--outline-variant); }
+.dd-google-signin { width: 100%; min-height: 44px; padding: 10px 16px; border: 1px solid var(--outline-variant); border-radius: var(--radius); background: #fff; color: #1f1f1f; font: 600 1rem var(--font-body); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+.dd-google-signin:hover:not(:disabled) { background: #f8fafd; box-shadow: var(--shadow-layer-1); }
+.dd-google-signin:focus-visible { outline: 2px solid var(--dd-primary); outline-offset: 2px; }
+.dd-google-signin:disabled { opacity: .6; cursor: not-allowed; }
+.dd-google-g-mark { font: 700 1.1rem var(--font-body); line-height: 1; }
+.dd-google-unconfigured { text-align: center; color: var(--on-surface-variant); }
+
+/* UI-R1: Users/Admins (và Roles) chuyển thành card dưới 768px.
+   Một DOM <tr> duy nhất được CSS biến đổi để không có hai bộ nút trùng lặp. */
+@media (max-width: 768px) {
+  .dd-users-table-wrap, .dd-roles-table-wrap { overflow: visible; border: 0; background: transparent; }
+  .dd-users-table, .dd-roles-table { display: block; }
+  .dd-users-table thead, .dd-roles-table thead { display: none; }
+  .dd-users-table tbody, .dd-roles-table tbody { display: flex; flex-direction: column; gap: var(--dd-space-2); }
+  .dd-users-table tbody tr, .dd-roles-table tbody tr {
+    display: grid; grid-template-columns: 1fr auto; gap: 4px var(--dd-space-2);
+    background: var(--dd-surface); border: 1px solid var(--outline-variant); border-radius: var(--radius-lg);
+    padding: var(--dd-space-2); box-shadow: var(--shadow-layer-1);
+  }
+  .dd-users-table td, .dd-roles-table td {
+    display: block; border: 0; padding: 0; min-width: 0; word-break: normal;
+  }
+  .dd-users-table .dd-cell-name, .dd-users-table .dd-cell-email { overflow-wrap: anywhere; }
+  .dd-users-table .dd-cell-created, .dd-badge, .dd-status { overflow-wrap: normal; white-space: nowrap; }
+  .dd-users-table td::before, .dd-roles-table td::before {
+    content: attr(data-label); display: block; font-family: var(--font-label);
+    font-size: .7rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--on-surface-variant);
+  }
+  .dd-users-table .dd-cell-name { grid-column: 1 / -1; font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+  .dd-users-table .dd-cell-email { grid-column: 1 / -1; }
+  .dd-users-table .dd-cell-name::before, .dd-users-table .dd-cell-email::before { display: none; }
+  .dd-users-table .dd-cell-actions { grid-column: 1 / -1; min-width: 0; }
+  .dd-users-table .dd-cell-actions::before { margin-bottom: var(--dd-space-1); }
+  .dd-users-table .dd-row-actions { align-items: center; }
+  .dd-roles-table td:last-child { grid-column: 1 / -1; }
+  .dd-table-wrap { overflow-x: auto; }
+}
 
 /* Admin layout */
 .dd-admin-banner {
@@ -1131,3 +1181,54 @@ a:hover {
 
 /* Trang đọc dùng bề rộng 760px */
 .post-detail, .about-content { max-width: var(--dd-read-max); }
+
+/* UI-R4: header mobile gọn — logo + tài khoản + Menu trên một hàng */
+@media (max-width: 900px) {
+  .header-content { flex-wrap: nowrap !important; gap: var(--dd-space-1); padding: var(--dd-space-1) 0; }
+  .logo { font-size: 1.25rem; flex: 0 0 auto; }
+  .logo-icon { width: 32px; height: 32px; font-size: 1rem; }
+  .logo-text span { display: none; }
+  .auth-nav { flex: 1 1 auto !important; width: auto !important; min-width: 0; justify-content: flex-end; flex-wrap: nowrap; gap: 0 var(--dd-space-2); font-size: .85rem; }
+  .auth-nav a, .auth-nav .dd-link-button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .header-account-link { max-width: 34vw; }
+  .header-desktop-only { display: none !important; }
+  .navbar .nav-list { align-items: stretch; padding: var(--dd-space-1) 0; gap: 2px; }
+  .navbar .nav-list a { padding: var(--dd-space-1) var(--dd-space-2); }
+  .navbar.is-open .mobile-account-actions { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid rgba(255,255,255,.35); padding-top: var(--dd-space-1); margin-top: var(--dd-space-1); }
+  .navbar:not(.is-open) { display: none; }
+  .mobile-account-actions a, .mobile-account-actions .dd-link-button {
+    color: var(--on-primary); font-family: var(--font-label); font-size: .875rem; font-weight: 700;
+    letter-spacing: .05em; text-transform: uppercase; padding: var(--dd-space-1) var(--dd-space-2); text-align: left;
+  }
+}
+@media (min-width: 901px) { .mobile-account-actions { display: none !important; } }
+
+/* Menu Portal: luôn nằm trên mọi vùng cuộn/stacking context và có max-height an toàn. */
+.dd-action-menu-list { max-height: calc(100dvh - 16px); overflow-y: auto; }
+
+/* POLISH-02: tại 769–1000px bảng quản trị quá chật → dùng card layout như <=768px */
+@media (min-width: 769px) and (max-width: 1000px) {
+  .dd-users-table-wrap, .dd-roles-table-wrap { overflow: visible; border: 0; background: transparent; }
+  .dd-users-table, .dd-roles-table { display: block; }
+  .dd-users-table thead, .dd-roles-table thead { display: none; }
+  .dd-users-table tbody, .dd-roles-table tbody { display: flex; flex-direction: column; gap: var(--dd-space-2); }
+  .dd-users-table tbody tr, .dd-roles-table tbody tr {
+    display: grid; grid-template-columns: 1fr auto; gap: 4px var(--dd-space-2);
+    background: var(--dd-surface); border: 1px solid var(--outline-variant); border-radius: var(--radius-lg);
+    padding: var(--dd-space-2); box-shadow: var(--shadow-layer-1);
+  }
+  .dd-users-table td, .dd-roles-table td {
+    display: block; border: 0; padding: 0; min-width: 0; word-break: normal;
+  }
+  .dd-users-table td::before, .dd-roles-table td::before {
+    content: attr(data-label); display: block; font-family: var(--font-label);
+    font-size: .7rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--on-surface-variant);
+  }
+  .dd-users-table .dd-cell-name { grid-column: 1 / -1; font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+  .dd-users-table .dd-cell-email { grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .dd-users-table .dd-cell-name::before, .dd-users-table .dd-cell-email::before { display: none; }
+  .dd-users-table .dd-cell-actions, .dd-roles-table td:last-child { grid-column: 1 / -1; min-width: 0; }
+  .dd-users-table .dd-cell-actions::before { margin-bottom: var(--dd-space-1); }
+  .dd-users-table .dd-row-actions { align-items: center; }
+  .dd-badge, .dd-status, .dd-cell-created { overflow-wrap: normal; white-space: nowrap; }
+}

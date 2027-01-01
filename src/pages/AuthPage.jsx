@@ -141,19 +141,16 @@ export default function AuthPage({ mode }) {
             </fieldset>
             {error && <p role="alert" className="api-error">{error}</p>}
           </form>
-          {!registering && <div className="dd-google-box">
-            <h2>Tiếp tục với Google</h2>
+          {!registering && <>
+            <div className="dd-auth-divider" aria-hidden="true">hoặc</div>
             {googleEnabled === false
-              ? <p className="dd-google-status">Google Login chưa được cấu hình trên máy chủ này. Vui lòng đăng nhập bằng mật khẩu.</p>
-              : <div className="dd-google-actions">
-                  <button type="button" disabled={busy || googleEnabled === null || status === 'loading'} onClick={startGoogle}>
-                    Tiếp tục với Google
-                  </button>
-                  <span className="dd-google-status">Không lưu access token của Google trên trình duyệt.</span>
-                </div>}
+              ? <p className="dd-google-status dd-google-unconfigured">Đăng nhập Google chưa được cấu hình trên máy chủ này. Vui lòng đăng nhập bằng mật khẩu.</p>
+              : <button type="button" className="dd-google-signin" disabled={busy || googleEnabled === null || status === 'loading'} onClick={startGoogle}>
+                  <span className="dd-google-g-mark" aria-hidden="true">G</span> Tiếp tục với Google
+                </button>}
             {googleMessage && <p role="alert" className="api-error">{googleMessage}</p>}
-          {location.state?.googleNotice && <p role="status" className="dd-state">{location.state.googleNotice}</p>}
-          </div>}
+            {location.state?.googleNotice && <p role="status" className="dd-state">{location.state.googleNotice}</p>}
+          </>}
           <p>{registering ? 'Đã có tài khoản? ' : 'Chưa có tài khoản? '}
             <Link to={registering ? '/login' : '/register'} state={{ from: destination }}>{registering ? 'Đăng nhập' : 'Đăng ký'}</Link>
           </p>
