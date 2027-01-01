@@ -3,7 +3,13 @@ import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: 'react-dedupe',
+    config() { return { resolve: { alias: { react: new URL('./node_modules/react', import.meta.url).pathname } } }; },
+  }],
+  // Luôn phân giải React về một bản duy nhất trong worktree này để tránh
+  // "Invalid hook call" khi Vite tối ưu dependency từ node_modules cha.
+  resolve: { dedupe: ['react', 'react-dom', 'react-router', 'react-router-dom'] },
   server: {
     port: 5173,
     strictPort: true,

@@ -1,8 +1,43 @@
-# Kế hoạch kiểm thử Identity
+# Kiểm thử Identity P1–P5
 
-Mọi ca dưới đây là **thiết kế**; chưa có ca nào chạy trong lượt P1-PREP, vì vậy cột Kết quả là `CHƯA CHẠY` trừ khi ghi rõ đã có ở HEAD. Mức test: `U` unit, `API` tích hợp HTTP thật, `UI` Playwright, `DB` kiểm dữ liệu, `MANUAL`/`REAL` cần dịch vụ thật.
+## Chạy từ thư mục gốc
 
-Ký hiệu trạng thái ở HEAD: ✔ đã có ca tương đương trong `tests/identity`; ➕ cần bổ sung.
+Cần .NET SDK 10, NuGet và công cụ EF theo manifest. Smoke HTTP cần Python 3 và SQLite. Browser cần Node, npm, Playwright và Chromium. Dùng bản sao làm việc riêng và cấu hình Testing, không cung cấp tài khoản hoặc cấu hình dịch vụ thật.
+
+```bash
+dotnet tool restore
+dotnet build backend/WebBlog.Api
+out=$(mktemp -d)
+TMPDIR="$out" dotnet test tests/identity/Module.Tests.csproj --logger trx --results-directory "$out"
+TMPDIR="$out" dotnet test tests/identity/Module.Tests.csproj --filter FullyQualifiedName~P4AdminApiTests --logger trx --results-directory "$out"
+python3 -B scripts/smoke-api.py
+npm ci
+npx playwright install chromium
+npm run test:browser
+```
+
+Mỗi lượt đo lifecycle dùng một TMPDIR mới. Sau khi tiến trình kết thúc, kiểm tra file SQLite và sidecar còn lại. Đọc Counters trong từng TRX. Không tính trùng các lượt chạy riêng vào tổng suite. Smoke API báo lỗi khi upgrade còn vi phạm hợp đồng dù các request độc lập vẫn chạy xong.
+
+## Phạm vi bằng chứng
+
+| Tầng | Điểm vào và giới hạn |
+|---|---|
+| Service | P3AccountApiTests gọi BootstrapAdmin.RunAsync với DI tự dựng để kiểm tính lặp lại. IntegrationAuditReliability kiểm cạnh tranh giữa hai phiên ở service. Không kiểm wiring tiến trình. |
+| HTTP trong tiến trình | P11Host tạo SQLite riêng bằng EnsureCreated và dùng WebApplicationFactory. P2 kiểm mail fake, P3 kiểm tài khoản, P4 kiểm quản trị. Các client của cùng ca dùng chung server. |
+| Google | P5GoogleAuthTests dùng provider giả loopback. GoogleSetupAtomicityTests đồng bộ ở action filter sau xác thực, tách 400 trong action khỏi 401 sau thu hồi. Ca lỗi đọc lại rollback bằng DbContext mới. |
+| Schema và migration | P16 kiểm EnsureCreated và đọc mã F0 lịch sử. Smoke API chạy EF thật trên DB fresh và upgrade, so dữ liệu và ghi thử từng CHECK. Một bản sao có chỉnh trạng thái chỉ chứng minh bước sau của REL-02. |
+| CLI | CliTaskTests chạy tiến trình, gồm bootstrap thiếu cấu hình. Smoke chạy DLL với bootstrap-admin, đọc thư Testing, xác minh và admin-login. |
+| Browser | npm run test:browser kiểm đường đi SPA trên schema EnsureCreated. Dùng AUDIT_UI=1 với smoke API để kiểm giao diện trên DB nâng cấp. |
+
+P4 kiểm phân trang Roles với code tăng dần mặc định, cả hai chiều code và memberCount, bao gồm hai trang có số thành viên bằng nhau. Ca xóa qua API bắt đầu từ tài khoản hoạt động. Ca dữ liệu đặc biệt trong IntegrationAuditReliability giữ IsActive=true để kiểm riêng DeletedAt.
+
+**Kiểm thử Batch 02** — AdminWritesRegressionTests kiểm tạo Admin và các kết quả gửi thư sau commit, AdminPaginationOverflowTests kiểm biên offset. GoogleCallbackRegressionTests kiểm mã lỗi công khai. ControlledClockExpirationTests dùng đồng hồ điều khiển để kiểm đúng thời điểm hết hạn. GoogleSetupAtomicityTests dùng host mới ở mỗi vòng, kiểm timestamp, mật khẩu, cookie và phiên. Smoke Kestrel kiểm QA-01 trên upgrade thật. Khi mô phỏng lỗi gửi thư, smoke chỉ tạm thay thư mục outbox của chính fixture bằng một file rồi phục hồi trong finally.
+
+**Chưa nghiệm thu** — Google và SMTP thật, QA-02 trước backfill và QA-04 hiển thị email lịch sử. Xem [04A](../qa/tv1-integration-audit.md) và [04B](../qa/tv1-reliability-04b.md).
+
+## Phụ lục kế hoạch lịch sử
+
+Mã ca, ký hiệu ✔/➕, cột HEAD và ghi chú chưa chạy bên dưới thuộc kế hoạch từng mốc P1. Chúng không phản ánh kết quả P2–P5 hiện tại. U là unit, API là tích hợp HTTP, DB kiểm dữ liệu, UI là Playwright, MANUAL/REAL cần xác minh riêng.
 
 ## Ánh xạ F/I/G
 
@@ -132,15 +167,15 @@ Không yêu cầu xóa tiến trình có sẵn từ lượt trước.
 | T-L-1 | Dữ liệu > pageSize | users/admins/roles qua trang | Đúng số, ổn định | API | TV1 |
 | T-L-2 | Từ khóa tiếng Việt có dấu | Search `ế`/`Ế`/tổ hợp | Cùng kết quả | API | TV1 |
 | T-L-3 | Trang ngoài phạm vi | page=99 | items rỗng | API | TV1 |
-| T-L-4 | roles pageSize=1 | Đổi trang | Hai role hiển thị đúng | API | TV1 |
+| T-L-4 | Roles pageSize=1 | Đổi trang theo code và memberCount | Mặc định code asc. Khi bằng nhau dùng Id cùng chiều. | API | TV1 |
 | T-L-5 | UI | Đổi filter/sort, back/forward, reset | URL khôi phục đúng | UI | TV2/TV1 |
 
-## Tổng hợp
+## Đối chiếu lịch sử theo từng mốc
 
-- Đã có ở HEAD (chạy trước PR #3, không tính là PASS cho lượt này): 19 ca xUnit, 10 ca Playwright, `http_checks.py`, `smoke-api.py`.
-- CHƯA CHẠY: mọi ca mã `T-` và các G trong tài liệu này.
-- Ca cần hai kết nối chung DB: chỉ T-A-1 và T-A-6.
-- Ca cần dịch vụ thật: T-I05, T-G01/G02/G08.
+Các giới hạn trong từng mục ghi nhận phạm vi ở thời điểm mốc đó. Xem bảng đầu trang để chọn suite hiện hành.
+
+
+
 
 ### Đối chiếu P1.2 (D28) · mức đã chứng minh
 
@@ -204,7 +239,7 @@ T-S-4 và T-S-6 đã đạt ở tầng policy/HTTP thật trong host test (route
 
 ### Danh sách bổ sung ở P1-PREP-R1
 
-Các khoảng T-M-1..3, T-BF-1..7, T-S-8..15, T-N-1..4, T-Q-1..4, T-A-6..8 phản hồi các quyết định D17–D21. Tổng theo khoảng là 29 ID; báo cáo trước ghi "26 ca mới" (sau khi tách 3 ca BF cũ) là số liệu chưa khớp và **chưa xác minh được** vì không còn phiên bản trước để đối chiếu. Đếm thực tế trong file này: xem phần [Đếm ca](#đếm-ca-d27).
+Các khoảng T-M-1..3, T-BF-1..7, T-S-8..15, T-N-1..4, T-Q-1..4, T-A-6..8 phản hồi các quyết định D17–D21.
 
 ### Đối chiếu P1.5 · transaction quản trị, concurrency, provider
 
@@ -257,7 +292,7 @@ Giới hạn: P15-11/P15-12 dùng TCS để dựng interleaving đã kiểm soá
 
 ### Đối chiếu P1.6 · CHECK, schema inventory, UTC, role whitelist
 
-`tests/identity/P16SchemaTests.cs` trên SQLite thật (file tạm, `EnsureCreated` từ EF model), 50 lần chạy gồm Theory.
+P16SchemaTests.cs kiểm SQLite file tạm dùng EnsureCreated từ EF model.
 
 | Ca P16 | Minh chứng thật |
 |---|---|
@@ -273,10 +308,6 @@ Giới hạn: P15-11/P15-12 dùng TCS để dựng interleaving đã kiểm soá
 | P16-10 | Round-trip UTC: CreatedAt/UpdatedAt/ExpiresAt/UsedAt trả lại Kind=Utc và đúng giá trị (gồm tick lẻ); DeletedAt/RevokedAt NULL; lưu dạng text ISO sortable `yyyy-MM-dd HH:mm:ss[.fffffff]` (độ chính xác phần lẻ do provider quyết định, quan sát thực tế 7 chữ số) |
 | P16-11 | Default RoleId=1, IsActive=1, EmailConfirmed=0, Version=1, PasswordHash NULL; NormalizedEmail unique; FK Role RESTRICT; index NormalizedEmail/RoleId |
 | P16-12 | Backfill idempotent: lần 1 sửa 1 dòng, lần 2 = 0; SearchText đúng; Version/UpdatedAt không đổi |
-| P16-14 | `EnsureCreated` có 10 CHECK trên Users; file migration hiện có chưa có CHECK và còn `PasswordHash NOT NULL` (migration thật pending TV3) |
+| P16-14 | So sánh CHECK trên Users của EnsureCreated với mã migration F0 lịch sử, khi PasswordHash còn NOT NULL. Không kiểm snapshot hiện hành. |
 
 P16-13 (regression P1.3/P1.4/P1.5) chạy lại toàn bộ P11–P15 trong TRX đầy đủ.
-
-### Đếm ca (D27)
-
-Script đếm chỉ các hàng định nghĩa (ô đầu là ID `T-<nhóm>-<số>`), không đếm tham chiếu trong bảng ánh xạ hay văn xuôi. Kết quả: **59 ID duy nhất, 0 ID trùng**; mỗi nhóm: M 3, BF 7, S 15, N 4, Q 4, A 8, R 9, P 4, L 5. Đã thực thi: **0**; chưa thực thi: **59**.

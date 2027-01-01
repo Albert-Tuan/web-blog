@@ -126,8 +126,9 @@ test('R1-08/09 Xem, sửa profile và phát hiện stale_version', async ({ page
   await page.getByLabel('Tên hiển thị', { exact: true }).fill('Tên Mới');
   await page.getByRole('button', { name: 'Lưu hồ sơ' }).click();
   await expect(page.getByRole('definition').filter({ hasText: 'Tên Mới' })).toBeVisible();
-  await page.getByRole('button', { name: 'Xem / chỉnh sửa hồ sơ' }).click();
-  await expect(page.getByLabel('Tên hiển thị', { exact: true })).toBeVisible();
+  // CODE-02: sau khi lưu, form giữ nguyên với Version mới (không unmount/remount).
+  await expect(page.getByRole('status')).toContainText('Đã cập nhật hồ sơ.');
+  await expect(page.getByLabel('Tên hiển thị', { exact: true })).toHaveValue('Tên Mới');
 
   // Phiên khác cập nhật trước → version trong form đã cũ.
   seedSql(servers.database, [`UPDATE Users SET Version = Version + 1 WHERE NormalizedEmail = '${email.toUpperCase()}';`]);

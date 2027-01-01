@@ -22,10 +22,27 @@ namespace WebBlog.Api.Controllers;
 [Route("")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class GoogleAuthController(
-    BlogDbContext db, GoogleAccountService accounts, SessionService sessions,
-    GoogleAuthOptions googleOptions, TimeProvider time, IWebHostEnvironment environment) : ControllerBase
+    BlogDbContext db, GoogleAccountService accounts,
+    GoogleAuthOptions googleOptions, TimeProvider time, IWebHostEnvironment environment,
+    IConfiguration configuration) : ControllerBase
 {
-    private const string SiteCallback = "/auth/complete";
+    /// <summary>SPA origin dùng cho redirect cuối luồng Google; ưu tiên PublicOrigin theo contract môi trường.</summary>
+    private string SpaBase
+    {
+        get
+        {
+            foreach (var key in new[] { "IdentityMail:PublicOrigin", "GoogleAuth:SiteOrigin" })
+            {
+                if (configuration[key] is { Length: > 0 } origin
+                    && Uri.TryCreate(origin, UriKind.Absolute, out var parsed)
+                    && (parsed.Scheme == "http" || parsed.Scheme == "https"))
+                    return origin.TrimEnd('/');
+            }
+            return "";
+        }
+    }
+
+    private string SiteCallback => SpaBase + "/auth/complete";
 
     [HttpGet("api/auth/google/config")]
     public IActionResult Config() => Ok(new { enabled = IdentityModule.GoogleConfigured(googleOptions) });
@@ -78,8 +95,11 @@ public class GoogleAuthController(
         [FromQuery] string? name = null, CancellationToken ct = default)
     {
         var target = SiteCallback;
-        if (!string.IsNullOrEmpty(error)) return Redirect(QueryHelpers.AddQueryString(target,
-            new Dictionary<string, string?> { ["error"] = error is "access_denied" or "cancelled" ? "cancelled" : "provider_error" }));
+        if (!string.IsNullOrEmpty(error))
+        {
+            var publicError = error is "access_denied" or "cancelled" ? "cancelled" : "provider_error";
+            return Redirect(QueryHelpers.AddQueryString(target, new Dictionary<string, string?> { ["error"] = publicError }));
+        }
 
         // Kết quả chỉ được chấp nhận nếu đến từ handler/scheme Google đã xác minh (AuthenticationProperties đính kèm)
         // hoặc từ test provider đã đăng ký trong Testing và khớp correlation nonce.
@@ -97,7 +117,10 @@ public class GoogleAuthController(
             // Xóa cookie tạm ngay sau khi đọc để không tái sử dụng correlation.
             await HttpContext.SignOutAsync(IdentityModule.TemporaryCookieScheme);
             var proof = GoogleProof.Consume(HttpContext, nonce, purpose, sessionId, userId, time.GetUtcNow().UtcDateTime);
-            if (proof is null || proof.Audience != audience)
+            if (proof is null)
+                return Redirect(QueryHelpers.AddQueryString(SiteCallback,
+                    new Dictionary<string, string?> { ["error"] = "proof_expired" }));
+            if (proof.Audience != audience)
                 return Redirect(QueryHelpers.AddQueryString(target, new Dictionary<string, string?> { ["error"] = "invalid_state" }));
 
             if (purpose == "link")
@@ -109,10 +132,12 @@ public class GoogleAuthController(
                     new Dictionary<string, string?> { ["linked"] = result.Succeeded ? "ok" : result.Code.ToString() }));
             }
 
+            // Không đưa subject của proof hay provider vào URL/body/log: chỉ trả mã lỗi công khai.
             if (proof.Subject != identity.Subject)
-                return Redirect(QueryHelpers.AddQueryString(SiteCallback, new Dictionary<string, string?> { ["error"] = "subject_mismatch" }));
+                return Redirect(QueryHelpers.AddQueryString(SiteCallback,
+                    new Dictionary<string, string?> { ["error"] = "subject_mismatch" }));
             HttpContext.Session.SetString("GoogleSetupProof", $"{userId}|{sessionId}|{identity.Subject}|{time.GetUtcNow().UtcDateTime.AddMinutes(5):O}|{nonce}");
-            return Redirect("/account/password?setup=1");
+            return Redirect(SpaBase + "/account?setup=1");
         }
 
         // Sign-in flow
@@ -147,6 +172,7 @@ public class GoogleAuthController(
         return Redirect(QueryHelpers.AddQueryString(target, new Dictionary<string, string?> { ["returnUrl"] = safeReturn }));
     }
 
+    /// <summary>Điểm chuyển tiếp từ API sang SPA sau Google OAuth (cookie WebBlog.Auth đã được ghi).</summary>
     [HttpGet("api/me/google/link"), Authorize]
     public async Task<IActionResult> GetLinkStatus(CancellationToken ct)
     {
@@ -185,7 +211,7 @@ public class GoogleAuthController(
         properties.Items[GoogleProofEvents.ReturnUrlKey] = "/account";
         return Ok(new
         {
-            startUrl = Url.Action(nameof(Start), "GoogleAuth", new { audience = "site", returnUrl = "/account" }),
+            startUrl = Url.Action(nameof(Start), "GoogleAuth", new { audience = "site" }),
             nonce
         });
     }
@@ -214,17 +240,10 @@ public class GoogleAuthController(
         var linked = db.ExternalLogins.AsNoTracking().SingleOrDefault(l => l.UserId == userId && l.Provider == GoogleAccountService.Provider);
         if (linked is null) return CodeProblem(400, "not_linked", "Tài khoản chưa liên kết Google.");
 
-        var nonce = GoogleProof.Issue(HttpContext, "set-password", "site", linked.Subject, "/account/password",
+        // Start() lấy purpose/nonce/subject từ pending proof của phiên hiện tại khi gắn vào state.
+        GoogleProof.Issue(HttpContext, "set-password", "site", linked.Subject, "/account",
             time.GetUtcNow().UtcDateTime);
-        var properties = new AuthenticationProperties
-        {
-            RedirectUri = Url.Action(nameof(Complete), "GoogleAuth", new { audience = "site" }) ?? "/api/auth/google/complete"
-        };
-        properties.Items[GoogleProofEvents.AudienceKey] = "site";
-        properties.Items[GoogleProofEvents.PurposeKey] = "set-password";
-        properties.Items[GoogleProofEvents.NonceKey] = nonce;
-        properties.Items[GoogleProofEvents.ReturnUrlKey] = "/account/password";
-        return Ok(new { startUrl = Url.Action(nameof(Start), "GoogleAuth", new { audience = "site", returnUrl = "/account/password" }) });
+        return Ok(new { startUrl = Url.Action(nameof(Start), "GoogleAuth", new { audience = "site" }) });
     }
 
     [HttpPost("api/me/password/setup"), Authorize]
@@ -236,28 +255,35 @@ public class GoogleAuthController(
         var sessionId = User.FindFirstValue("session_id") ?? "";
         var fields = rawProof?.Split('|');
         if (fields is null || fields.Length != 5 || !int.TryParse(fields[0], out var proofUserId)
-            || proofUserId != userId || fields[1] != sessionId || fields[4] != request.Proof
+            || proofUserId != userId || fields[1] != sessionId
             || !DateTime.TryParse(fields[3], null, System.Globalization.DateTimeStyles.RoundtripKind, out var expires)
-            || expires < time.GetUtcNow().UtcDateTime)
+            || expires.Kind != DateTimeKind.Utc
+            || time.GetUtcNow().UtcDateTime >= expires)
             return CodeProblem(400, "proof_invalid", "Phiên xác minh Google đã hết hạn hoặc không hợp lệ.");
 
         var identity = new GoogleIdentity(fields[2], "", true, null);
         var result = await accounts.SetupPasswordAsync(userId, sessionId, identity, request.NewPassword, ct);
         if (!result.Succeeded)
             return CodeProblem(400, "setup_failed", "Không thể đặt mật khẩu lúc này.");
-        await sessions.RevokeAllAsync(userId, ct);
+        // Thu hồi phiên đã nằm trong transaction của SetupPasswordAsync; ở đây chỉ xóa cookie HTTP sau commit.
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return NoContent();
     }
 
     private async Task<bool> IsLocalPasswordSessionAsync(int userId, string sessionId, CancellationToken ct)
     {
-        // Yêu cầu đăng nhập lại bằng mật khẩu local gần đây (phiên hiện tại có claim reauth hoặc
-        // người dùng vừa xác thực mật khẩu trong 5 phút) — kiểm từ DB thật.
+        // Yêu cầu xác thực mật khẩu local gần đây (cửa sổ 5 phút, tính từ claim có chữ ký trong ticket).
+        // SessionCookieEvents đã loại bỏ claim quá hạn; kiểm tra lại thời gian tại đây để chặn mọi đường vòng.
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId && u.IsActive && u.DeletedAt == null, ct);
-        return user is not null && !string.IsNullOrEmpty(user.PasswordHash)
-            && await db.AuthSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId && s.UserId == userId, ct)
-            && User.FindFirstValue("reauth") == "password";
+        if (user is null || string.IsNullOrEmpty(user.PasswordHash)) return false;
+        if (!await db.AuthSessions.AsNoTracking().AnyAsync(s => s.Id == sessionId && s.UserId == userId, ct))
+            return false;
+        if (User.FindFirstValue("reauth") != "password") return false;
+        if (!DateTime.TryParse(User.FindFirstValue("reauth_time"), null,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var authenticatedAt)
+            || authenticatedAt.Kind != DateTimeKind.Utc) return false;
+        var now = time.GetUtcNow().UtcDateTime;
+        return authenticatedAt <= now && now - authenticatedAt < SessionValidator.ReauthWindow;
     }
 
     private GoogleIdentity? ResolveIdentity(ref string? provider, ref string? purpose,

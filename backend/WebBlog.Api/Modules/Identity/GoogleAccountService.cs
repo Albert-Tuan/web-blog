@@ -178,8 +178,14 @@ public sealed class GoogleAccountService(
         writes.RunAsync(async (db, token) =>
         {
             var now = time.GetUtcNow().UtcDateTime;
+            // Xác minh lại user và session DB hiện tại trong cùng transaction.
             var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId && u.DeletedAt == null, token);
             if (user is null || !user.IsActive || !user.EmailConfirmed)
+                return new Outcome(GoogleOutcomeCode.AccountUnavailable);
+            // Kiểm tra thời hạn session hiện tại.
+            var session = await db.AuthSessions.AsNoTracking()
+                .SingleOrDefaultAsync(s => s.Id == sessionId && s.UserId == userId, token);
+            if (session is null || session.ExpiresAt <= now)
                 return new Outcome(GoogleOutcomeCode.AccountUnavailable);
             if (!string.IsNullOrEmpty(user.PasswordHash)) return new Outcome(GoogleOutcomeCode.PasswordExists);
             if (!identity.EmailVerified) return new Outcome(GoogleOutcomeCode.EmailUnverified);
@@ -192,6 +198,10 @@ public sealed class GoogleAccountService(
             user.Version++;
             user.UpdatedAt = now;
             await db.SaveChangesAsync(token);
+
+            // Thu hồi mọi phiên trong cùng DbContext/transaction.
+            await new SessionService(db, time).RevokeAllAsync(userId, token);
+
             return new Outcome(GoogleOutcomeCode.Ok, userId, sessionId);
         }, result => result.Code == GoogleOutcomeCode.Ok, ct);
 }

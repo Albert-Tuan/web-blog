@@ -1,18 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 /**
  * Đồng bộ query tìm kiếm, lọc, sắp xếp và phân trang với URL để hỗ trợ reload và Back/Forward.
  * - Đổi search/filter/sort/pageSize tự đưa về trang 1.
- * - Ô search được debounce 300ms trước khi ghi URL và gọi API; các control khác cập nhật tức thì.
+ * - Debounce ô search nằm tập trung ở ListToolbar; hook này ghi thẳng thay đổi lên URL.
  */
 export function useUrlQuery(allowedKeys, defaultSort) {
   const [params, setParams] = useSearchParams();
   const urlSearch = params.get('search') ?? '';
-  const [draftSearch, setDraftSearch] = useState(null);
-  const timerRef = useRef(null);
-
-  const searchInput = draftSearch && draftSearch.base === urlSearch ? draftSearch.value : urlSearch;
 
   const query = useMemo(() => {
     const out = {};
@@ -26,8 +22,8 @@ export function useUrlQuery(allowedKeys, defaultSort) {
     else if (params.get('sort')) out.sort = params.get('sort');
     else if (defaultSort) out.sort = defaultSort;
 
-    return { ...out, search: searchInput };
-  }, [params, allowedKeys, defaultSort, searchInput]);
+    return { ...out, search: urlSearch };
+  }, [params, allowedKeys, defaultSort, urlSearch]);
 
   const apiParams = useMemo(() => {
     const result = {
@@ -60,7 +56,7 @@ export function useUrlQuery(allowedKeys, defaultSort) {
     return result;
   }, [params, urlSearch, allowedKeys, defaultSort]);
 
-  const commitPatch = useCallback((patch) => {
+  const onChange = useCallback((patch) => {
     setParams(prev => {
       const next = new URLSearchParams(prev);
       if (patch.reset) {
@@ -73,11 +69,24 @@ export function useUrlQuery(allowedKeys, defaultSort) {
       const entries = Object.entries(patch);
       for (const [key, value] of entries) {
         if (key === 'sort') continue;
-        if (value === '' || value === undefined || value === null) next.delete(key);
-        else next.set(key, String(value));
+        const normalized = typeof value === 'string' && key === 'search' ? value.trim() : value;
+        if (normalized === '' || normalized === undefined || normalized === null) next.delete(key);
+        else next.set(key, String(normalized));
       }
 
-      if ('sort' in patch) next.delete('sort');
+      if ('sort' in patch) {
+        next.delete('sort');
+        if (!('sortBy' in patch) && !('sortOrder' in patch)) {
+          const [sortBy, sortOrder] = String(patch.sort || '').split('|');
+          if (sortBy && sortOrder) {
+            next.set('sortBy', sortBy);
+            next.set('sortOrder', sortOrder);
+          } else {
+            next.delete('sortBy');
+            next.delete('sortOrder');
+          }
+        }
+      }
 
       if (entries.some(([key]) => key !== 'page')) {
         next.delete('page');
@@ -85,28 +94,6 @@ export function useUrlQuery(allowedKeys, defaultSort) {
       return next;
     });
   }, [allowedKeys, setParams]);
-
-  const onChange = useCallback((patch) => {
-    if (patch.reset) {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      setDraftSearch(null);
-      commitPatch({ reset: true });
-      return;
-    }
-
-    if ('search' in patch && Object.keys(patch).length === 1) {
-      const nextSearch = patch.search ?? '';
-      setDraftSearch({ base: urlSearch, value: nextSearch });
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => {
-        commitPatch({ search: nextSearch.trim() || null });
-      }, 300);
-      return;
-    }
-
-    if (timerRef.current) clearTimeout(timerRef.current);
-    commitPatch(patch);
-  }, [commitPatch, urlSearch]);
 
   const onPage = useCallback((page) => {
     setParams(prev => {
@@ -116,10 +103,6 @@ export function useUrlQuery(allowedKeys, defaultSort) {
       return next;
     });
   }, [setParams]);
-
-  useEffect(() => () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-  }, []);
 
   return { query, apiParams, onChange, onPage, requestKey: JSON.stringify(apiParams) };
 }

@@ -19,14 +19,14 @@ public class P4AdminApiTests
         return json is not null && json.TryGetValue("code", out var value) ? value?.ToString() ?? "" : "";
     }
 
-    private static async Task<(P11Host Host, HttpClient Admin)> AdminHostAsync()
+    private static async Task<HttpClient> LoginAdminAsync(P11Host host)
     {
-        var host = await new P11Host().StartAsync();
+        await host.StartAsync();
         await SeedFixtureAsync(host);
-        var login = await host.SendAsync(HttpMethod.Post, "/api/auth/admin-login",
+        using var login = await host.SendAsync(HttpMethod.Post, "/api/auth/admin-login",
             new { email = "chi@example.test", password = P11Host.Password });
-        if (login.StatusCode != HttpStatusCode.OK) throw new Exception("admin-login " + login.StatusCode + " " + await login.Content.ReadAsStringAsync());
-        return (host, host.Client);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        return host.Client;
     }
 
     private static async Task SeedFixtureAsync(P11Host host)
@@ -77,7 +77,8 @@ public class P4AdminApiTests
     [Fact]
     public async Task Guest_and_normal_user_cannot_access_admin_api()
     {
-        await using var host = await new P11Host().StartAsync();
+        await using var host = new P11Host();
+        await host.StartAsync();
         await SeedFixtureAsync(host);
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/admin/users")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/admin/roles")).StatusCode);
@@ -95,7 +96,8 @@ public class P4AdminApiTests
     [Fact]
     public async Task Users_query_filter_search_vietnamese_sort_and_pagination()
     {
-        var (host, admin) = await AdminHostAsync();
+        await using var host = new P11Host();
+        var admin = await LoginAdminAsync(host);
 
         var all = await admin.GetFromJsonAsync<PageResult<AdminUserListItem>>("/api/admin/users?page=1&pageSize=2");
         Assert.Equal(6, all!.TotalItems);
@@ -125,7 +127,8 @@ public class P4AdminApiTests
     [Fact]
     public async Task Roles_list_member_count_and_pagination_size_one()
     {
-        var (host, admin) = await AdminHostAsync();
+        await using var host = new P11Host();
+        var admin = await LoginAdminAsync(host);
         var page1 = await admin.GetFromJsonAsync<PageResult<RoleSummary>>("/api/admin/roles?page=1&pageSize=1");
         Assert.Equal(2, page1!.TotalItems);
         Assert.Equal(2, page1.TotalPages);
@@ -147,9 +150,48 @@ public class P4AdminApiTests
     }
 
     [Fact]
+    public async Task Roles_sort_by_code_ascending_by_default_and_break_count_ties_by_id_across_pages()
+    {
+        await using var host = new P11Host();
+        var admin = await LoginAdminAsync(host);
+        async Task<string[]> ReadPages(string query)
+        {
+            var codes = new List<string>();
+            for (var page = 1; page <= 2; page++)
+            {
+                var data = await admin.GetFromJsonAsync<PageResult<RoleSummary>>(
+                    $"/api/admin/roles?page={page}&pageSize=1{query}");
+                Assert.Equal(2, data!.TotalPages);
+                codes.Add(Assert.Single(data.Items).Code);
+            }
+            return codes.ToArray();
+        }
+
+        string[] adminFirst = ["Admin", "User"];
+        string[] userFirst = ["User", "Admin"];
+        Assert.Equal(adminFirst, await ReadPages(""));
+        Assert.Equal(adminFirst, await ReadPages("&sortBy=code&sortOrder=asc"));
+        Assert.Equal(userFirst, await ReadPages("&sortBy=code&sortOrder=desc"));
+        Assert.Equal(adminFirst, await ReadPages("&sortBy=memberCount&sortOrder=asc"));
+        Assert.Equal(userFirst, await ReadPages("&sortBy=memberCount&sortOrder=desc"));
+
+        // Cân bằng 3–3. Id của User nhỏ hơn Admin, thứ tự ngược với Code.
+        await using (var db = await host.OpenDbAsync())
+        {
+            var member = await db.Users.SingleAsync(u => u.Email == "an@example.test");
+            member.RoleId = await db.Roles.Where(r => r.Code == "Admin").Select(r => r.Id).SingleAsync();
+            await db.SaveChangesAsync();
+            Assert.Equal(new[] { 3, 3 }, await db.Users.GroupBy(u => u.RoleId).Select(g => g.Count()).ToArrayAsync());
+        }
+        Assert.Equal(userFirst, await ReadPages("&sortBy=memberCount&sortOrder=asc"));
+        Assert.Equal(adminFirst, await ReadPages("&sortBy=memberCount&sortOrder=desc"));
+    }
+
+    [Fact]
     public async Task Dto_never_exposes_secrets()
     {
-        var (host, admin) = await AdminHostAsync();
+        await using var host = new P11Host();
+        var admin = await LoginAdminAsync(host);
         var list = await admin.GetStringAsync("/api/admin/users");
         var detail = await admin.GetStringAsync("/api/admin/users/3");
         var roles = await admin.GetStringAsync("/api/admin/roles");
@@ -165,7 +207,8 @@ public class P4AdminApiTests
     [Fact]
     public async Task Set_active_role_delete_csrf_version_and_no_op()
     {
-        var (host, admin) = await AdminHostAsync();
+        await using var host = new P11Host();
+        var admin = await LoginAdminAsync(host);
 
         // Thiếu CSRF: ValidateCsrfFilter chạy trước MapControllers → 400 từ filter, không phải 405.
         var noCsrf = await admin.PutAsJsonAsync("/api/admin/users/3/active", new { isActive = false, version = 1 });
@@ -207,6 +250,20 @@ public class P4AdminApiTests
         Assert.Equal(HttpStatusCode.BadRequest, invalidRole.StatusCode);
         Assert.Equal("invalid_role", await Code(invalidRole));
 
+        using var targetClient = host.CreateClient();
+        using var targetLogin = await host.SendAsync(HttpMethod.Post, "/api/auth/login",
+            new { email = "an@example.test", password = P11Host.Password }, targetClient);
+        Assert.Equal(HttpStatusCode.OK, targetLogin.StatusCode);
+        DateTime previousUpdate;
+        await using (var before = await host.OpenDbAsync())
+        {
+            var active = await before.Users.SingleAsync(u => u.Id == 3);
+            Assert.True(active.IsActive);
+            Assert.Null(active.DeletedAt);
+            Assert.Equal(4, active.Version);
+            previousUpdate = active.UpdatedAt;
+            Assert.True(await before.AuthSessions.AnyAsync(s => s.UserId == active.Id));
+        }
         var deleted = await host.SendAsync(HttpMethod.Delete, "/api/admin/users/3?version=4", null);
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         await using (var db = await host.OpenDbAsync())
@@ -215,6 +272,9 @@ public class P4AdminApiTests
             Assert.NotNull(user.DeletedAt);
             Assert.False(user.IsActive);
             Assert.Equal(5, user.Version);
+            Assert.Equal(user.DeletedAt, user.UpdatedAt);
+            Assert.True(user.UpdatedAt > previousUpdate);
+            Assert.False(await db.AuthSessions.AnyAsync(s => s.UserId == user.Id));
         }
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync("/api/admin/users/3")).StatusCode);
     }
@@ -222,7 +282,8 @@ public class P4AdminApiTests
     [Fact]
     public async Task Last_admin_and_self_action_protection()
     {
-        await using var host = await new P11Host().StartAsync();
+        await using var host = new P11Host();
+        await host.StartAsync();
         await SeedFixtureAsync(host);
         await using (var db = await host.OpenDbAsync())
         {
@@ -252,7 +313,8 @@ public class P4AdminApiTests
     [Fact]
     public async Task Caller_session_revoked_mid_operation_and_unconfirmed_admin_rejected()
     {
-        await using var host = await new P11Host().StartAsync();
+        await using var host = new P11Host();
+        await host.StartAsync();
         await SeedFixtureAsync(host);
         var login = await host.SendAsync(HttpMethod.Post, "/api/auth/admin-login",
             new { email = "chi@example.test", password = P11Host.Password });
@@ -268,7 +330,8 @@ public class P4AdminApiTests
     [Fact]
     public async Task Create_admin_reset_password_and_dto_whitelist()
     {
-        var (host, admin) = await AdminHostAsync();
+        await using var host = new P11Host();
+        var admin = await LoginAdminAsync(host);
 
         var created = await host.SendAsync(HttpMethod.Post, "/api/admin/admins",
             new { displayName = "Admin Mới", email = "newadmin@example.test", password = P11Host.Password });
@@ -297,7 +360,8 @@ public class P4AdminApiTests
     [Fact]
     public async Task Search_by_email_name_and_phone_and_update_validation()
     {
-        var (host, admin) = await AdminHostAsync();
+        await using var host = new P11Host();
+        var admin = await LoginAdminAsync(host);
         // Gán số điện thoại cho An để kiểm tìm theo phone.
         var updated = await host.SendAsync(HttpMethod.Put, "/api/admin/users/3", new
         {
@@ -327,9 +391,10 @@ public class P4AdminApiTests
     }
 
     [Fact]
-    public async Task Create_admin_sends_verification_and_reset_password_notifies_without_password()
+    public async Task Create_admin_sends_verification_and_reset_revokes_only_target_sessions_and_notifies_recipient()
     {
-        var (host, admin) = await AdminHostAsync();
+        await using var host = new P11Host();
+        var admin = await LoginAdminAsync(host);
         var created = await host.SendAsync(HttpMethod.Post, "/api/admin/admins",
             new { displayName = "Admin B", email = "adminb@example.test", password = P11Host.Password });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -345,6 +410,17 @@ public class P4AdminApiTests
             Assert.Equal("User", await db.Roles.Where(r => r.Id == roleId).Select(r => r.Code).SingleAsync());
         }
 
+        Assert.Single(host.Mail.Verifications, m => m.Email == "adminb@example.test");
+        using var target = host.CreateClient();
+        using var signedIn = await host.SendAsync(HttpMethod.Post, "/api/auth/admin-login",
+            new { email = "dung@example.test", password = P11Host.Password }, target);
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        await using (var before = await host.OpenDbAsync())
+        {
+            Assert.Equal(1, await before.AuthSessions.CountAsync(s => s.UserId == 2));
+            Assert.Equal(1, await before.AuthSessions.CountAsync(s => s.UserId == 1));
+        }
+
         // Đặt lại mật khẩu Admin khác: gửi thông báo, KHÔNG gửi mật khẩu, thu hồi phiên đích.
         const string newPassword = "Brand new admin passphrase 2026!";
         var reset = await host.SendAsync(HttpMethod.Put, "/api/admin/admins/2/password",
@@ -354,13 +430,22 @@ public class P4AdminApiTests
         Assert.Equal("dung@example.test", notification);
         Assert.DoesNotContain(newPassword, notification);
         await using (var db = await host.OpenDbAsync())
+        {
             Assert.Empty(await db.AuthSessions.Where(s => s.UserId == 2).ToListAsync());
+            Assert.Equal(1, await db.AuthSessions.CountAsync(s => s.UserId == 1));
+            Assert.Equal(2, (await db.Users.SingleAsync(u => u.Id == 2)).Version);
+        }
+        using var revoked = await target.GetAsync("/api/auth/me");
+        using var caller = await admin.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, caller.StatusCode);
     }
 
     [Fact]
     public async Task Promotion_requires_active_and_confirmed_user()
     {
-        await using var host = await new P11Host().StartAsync();
+        await using var host = new P11Host();
+        await host.StartAsync();
         await SeedFixtureAsync(host); // Id 5 Locked, Id 6 unconfirmed Admin
         Assert.Equal(HttpStatusCode.OK, (await host.SendAsync(HttpMethod.Post, "/api/auth/admin-login",
             new { email = "chi@example.test", password = P11Host.Password })).StatusCode);
@@ -376,10 +461,11 @@ public class P4AdminApiTests
     [Fact]
     public async Task T_A_6_two_admins_editing_same_target_through_http_one_conflicts()
     {
-        await using var host = await new P11Host().StartAsync();
+        await using var host = new P11Host();
+        await host.StartAsync();
         await SeedFixtureAsync(host);
-        var clientA = host.CreateClient();
-        var clientB = host.CreateClient();
+        using var clientA = host.CreateClient();
+        using var clientB = host.CreateClient();
         foreach (var (client, email) in new[] { (clientA, "chi@example.test"), (clientB, "dung@example.test") })
         {
             var login = await host.SendAsync(HttpMethod.Post, "/api/auth/admin-login",
@@ -406,10 +492,11 @@ public class P4AdminApiTests
     [Fact]
     public async Task T_A_1_two_admins_locking_each_other_through_http_keep_one_effective_admin()
     {
-        await using var host = await new P11Host().StartAsync();
+        await using var host = new P11Host();
+        await host.StartAsync();
         await SeedFixtureAsync(host); // Chi (Id 1) và Dũng (Id 2) đều Admin hiệu lực
-        var clientA = host.CreateClient();
-        var clientB = host.CreateClient();
+        using var clientA = host.CreateClient();
+        using var clientB = host.CreateClient();
         foreach (var (client, email) in new[] { (clientA, "chi@example.test"), (clientB, "dung@example.test") })
         {
             var login = await host.SendAsync(HttpMethod.Post, "/api/auth/admin-login",

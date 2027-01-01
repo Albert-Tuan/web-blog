@@ -18,8 +18,9 @@ export const authApi = {
     if (returnUrl) url.searchParams.set('returnUrl', returnUrl);
     return url.toString();
   },
-  googleLink: () => api.post('/me/google/link').then(response => response.data),
-  googleUnlink: () => api.delete('/me/google/link'),
+  getGoogleLinkStatus: () => api.get('/me/google/link').then(response => response.data),
+  startGoogleLink: () => api.post('/me/google/link').then(response => response.data),
+  unlinkGoogle: () => api.delete('/me/google/link'),
   passwordSetupStart: () => api.post('/me/password/setup-start').then(response => response.data),
-  passwordSetup: data => api.post('/me/password/setup', data),
+  passwordSetup: data => api.post('/me/password/setup', { newPassword: data.newPassword }),
 };
