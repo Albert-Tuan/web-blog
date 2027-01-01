@@ -88,59 +88,71 @@ function useAdminRequest() {
   return { busy, error, setError, run };
 }
 
-// Gom thao tác phụ vào menu để mỗi dòng chỉ còn 3 nút; thao tác nguy hiểm vẫn có
-// màu riêng và đi qua hộp thoại xác nhận.
-function ActionRow({ item, onDetail, onEdit, onLock, onRole, onDelete, onResetPassword, busy }) {
-  const [menuOpen, setMenuOpen] = useState(false);
+// UI-R2: mỗi dòng/card chỉ có tối đa 3 thao tác trực tiếp (Chi tiết, Khóa/Mở khóa,
+// Thao tác). Các thao tác còn lại nằm duy nhất trong menu Thao tác để không trùng lặp.
+// Chỉ một menu được mở tại một thời điểm (trang cha giữ openMenuId).
+function RowActions({ item, onDetail, onEdit, onLock, onRole, onDelete, onResetPassword, busy, menuOpen, onToggleMenu, onCloseMenu }) {
   const menuRef = useRef(null);
+  const triggerRef = useRef(null);
   const menuId = useId();
+  const [menuUp, setMenuUp] = useState(false);
   useEffect(() => {
     if (!menuOpen) return undefined;
-    const outside = event => { if (!menuRef.current?.contains(event.target)) setMenuOpen(false); };
-    const escape = event => { if (event.key === 'Escape') setMenuOpen(false); };
+    const button = triggerRef.current;
+    if (button) {
+      const rect = button.getBoundingClientRect();
+      // Menu gồm 3–4 mục (~200px); nếu phần còn lại dưới nút không đủ thì mở lên trên.
+      setMenuUp(window.innerHeight - rect.bottom < 220 && rect.top > 220);
+    }
+    const outside = event => { if (!menuRef.current?.contains(event.target)) onCloseMenu(); };
+    const escape = event => { if (event.key === 'Escape') onCloseMenu(); };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', escape);
     return () => {
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('keydown', escape);
     };
-  }, [menuOpen]);
+  }, [menuOpen, onCloseMenu]);
 
-  const act = callback => () => { setMenuOpen(false); callback(item); };
+  const act = callback => () => { onCloseMenu(); callback(item); };
 
   return (
-    <tr>
-      <td>{item.displayName}</td>
-      <td>{item.email}</td>
-      <td><span className="dd-badge">{item.role ?? '—'}</span></td>
-      <td>{item.isActive ? 'Hoạt động' : 'Đã khóa'}</td>
-      <td>{item.emailConfirmed ? 'Đã xác nhận' : 'Chưa xác nhận'}</td>
-      <td>{item.createdAt ? new Date(item.createdAt).toLocaleDateString('vi-VN') : '—'}</td>
-      <td>
-        <div className="post-actions dd-row-actions">
-          <button type="button" className="dd-btn dd-btn-ghost" disabled={busy} onClick={() => onDetail(item)}>Chi tiết</button>
-          <button type="button" className="dd-btn dd-btn-ghost" disabled={busy} onClick={() => onLock(item)}>
-            {item.isActive ? 'Khóa' : 'Mở khóa'}
-          </button>
-          <button type="button" className="dd-btn dd-btn-ghost dd-row-secondary" disabled={busy} onClick={() => onRole(item)}>Đổi vai trò</button>
+    <div className="post-actions dd-row-actions">
+      <button type="button" className="dd-btn dd-btn-ghost" disabled={busy} onClick={() => onDetail(item)}>Chi tiết</button>
+      <button type="button" className="dd-btn dd-btn-ghost" disabled={busy} onClick={() => onLock(item)}>
+        {item.isActive ? 'Khóa' : 'Mở khóa'}
+      </button>
+      <span className="dd-action-menu" ref={menuRef}>
+        <button type="button" ref={triggerRef} className="dd-btn dd-btn-ghost" disabled={busy}
+          aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuId}
+          onClick={() => onToggleMenu(!menuOpen)}>Thao tác</button>
+        {menuOpen && <span id={menuId} role="menu" className={`dd-action-menu-list${menuUp ? ' is-up' : ''}`}>
+          <button type="button" role="menuitem" className="dd-btn dd-btn-ghost" onClick={act(onEdit)}>Chỉnh sửa</button>
+          <button type="button" role="menuitem" className="dd-btn dd-btn-ghost" onClick={act(onRole)}>Đổi vai trò</button>
           {onResetPassword && item.role === 'Admin' && (
-            <button type="button" className="dd-btn dd-btn-ghost dd-row-secondary" disabled={busy} onClick={() => onResetPassword(item)}>Đặt lại mật khẩu</button>
+            <button type="button" role="menuitem" className="dd-btn dd-btn-ghost" onClick={act(onResetPassword)}>Đặt lại mật khẩu</button>
           )}
-          <button type="button" className="dd-btn dd-btn-danger dd-row-secondary" disabled={busy} onClick={() => onDelete(item)}>Xóa mềm</button>
-          <div className="dd-action-menu dd-row-overflow" ref={menuRef}>
-            <button type="button" className="dd-btn dd-btn-ghost" disabled={busy}
-              aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuId}
-              onClick={() => setMenuOpen(open => !open)}>Thao tác</button>
-            {menuOpen && <div id={menuId} role="menu" className="dd-action-menu-list">
-              <button type="button" role="menuitem" className="dd-btn dd-btn-ghost" onClick={act(onEdit)}>Sửa</button>
-              <button type="button" role="menuitem" className="dd-btn dd-btn-ghost" onClick={act(onRole)}>Đổi vai trò</button>
-              {onResetPassword && item.role === 'Admin' && (
-                <button type="button" role="menuitem" className="dd-btn dd-btn-ghost" onClick={act(onResetPassword)}>Đặt lại mật khẩu</button>
-              )}
-              <button type="button" role="menuitem" className="dd-btn dd-btn-danger" onClick={act(onDelete)}>Xóa mềm</button>
-            </div>}
-          </div>
-        </div>
+          <button type="button" role="menuitem" className="dd-btn dd-btn-danger" onClick={act(onDelete)}>Xóa mềm</button>
+        </span>}
+      </span>
+    </div>
+  );
+}
+
+// Một <tr> duy nhất cho cả desktop table và mobile card (CSS biến đổi bố cục):
+// không render trùng hai bộ thao tác có thể nhận focus.
+function ActionRow({ item, busy, menuOpen, onToggleMenu, onCloseMenu, ...handlers }) {
+  const created = item.createdAt ? new Date(item.createdAt).toLocaleDateString('vi-VN') : '—';
+  return (
+    <tr className="dd-user-row">
+      <td data-label="Tên hiển thị" className="dd-cell-name">{item.displayName}</td>
+      <td data-label="Email" className="dd-cell-email">{item.email}</td>
+      <td data-label="Vai trò"><span className="dd-badge">{item.role ?? '—'}</span></td>
+      <td data-label="Trạng thái"><span className={`dd-status ${item.isActive ? 'is-active' : 'is-locked'}`}>{item.isActive ? 'Hoạt động' : 'Đã khóa'}</span></td>
+      <td data-label="Xác minh">{item.emailConfirmed ? 'Đã xác nhận' : 'Chưa xác nhận'}</td>
+      <td data-label="Ngày tạo">{created}</td>
+      <td data-label="Thao tác" className="dd-cell-actions">
+        <RowActions item={item} busy={busy} menuOpen={menuOpen} onToggleMenu={onToggleMenu} onCloseMenu={onCloseMenu} {...handlers} />
       </td>
     </tr>
   );
@@ -220,18 +232,15 @@ export default function AdminUsersPage({ onlyAdmin = false }) {
   const [detailRetry, setDetailRetry] = useState(null);
   const [requestEpoch, setRequestEpoch] = useState(0);
   const { busy, error: actionError, setError, run } = useAdminRequest();
+  const [openMenuId, setOpenMenuId] = useState(null);
+  const closeMenu = useCallback(() => setOpenMenuId(null), []);
 
   const clearNotice = useCallback(() => setNotice(''), []);
   const [query, setQuery] = useListQuery(onlyAdmin ? ADMIN_ALLOWED : USER_ALLOWED, clearNotice);
-  // Chỉ debounce khi search đang gõ; đổi sort/filter/page áp dụng ngay.
-  const [debouncedSearch, setDebouncedSearch] = useState(apiParams(query).search ?? '');
-  const baseParams = apiParams({ ...query, search: debouncedSearch });
+  // CODE-01: ListToolbar là nơi duy nhất debounce search 300ms; trang chỉ dùng
+  // query.search từ URL nên không còn debounce thứ hai làm trễ request.
+  const baseParams = apiParams(query);
   const requestKey = JSON.stringify(baseParams);
-  useEffect(() => {
-    if ((query.search ?? '').trim() === debouncedSearch) return undefined;
-    const timer = setTimeout(() => setDebouncedSearch((query.search ?? '').trim()), 300);
-    return () => clearTimeout(timer);
-  }, [query.search, debouncedSearch]);
 
   // Loading/error/empty/success tách bạch: 503 lần đầu phải hiện lỗi + Thử lại,
   // không bị kẹt ở "Đang tải dữ liệu…" do !data.
@@ -356,8 +365,8 @@ export default function AdminUsersPage({ onlyAdmin = false }) {
         sorts={USER_SORTS} />
       <AsyncState loading={!listError && (!items || (requestState.key === requestKey && requestState.status === 'pending'))}
         error={listError} empty={totalItems === 0} onRetry={refresh}>
-        <div className="dd-table-wrap">
-          <table className="dd-table">
+        <div className="dd-table-wrap dd-users-table-wrap">
+          <table className="dd-table dd-users-table">
             <thead><tr>
               <th>Tên hiển thị</th><th>Email</th><th>Vai trò</th><th>Trạng thái</th>
               <th>Xác minh</th><th>Ngày tạo</th><th>Thao tác</th>
@@ -365,6 +374,9 @@ export default function AdminUsersPage({ onlyAdmin = false }) {
             <tbody>
               {items?.map(item => (
                 <ActionRow key={item.id} item={item} busy={busy}
+                  menuOpen={openMenuId === item.id}
+                  onToggleMenu={() => setOpenMenuId(current => current === item.id ? null : item.id)}
+                  onCloseMenu={closeMenu}
                   onDetail={row => openFor('detail', row)} onEdit={row => openFor('edit', row)}
                   onLock={row => openFor('active', row)} onRole={row => openFor('role', row)}
                   onDelete={row => setConfirm({ kind: 'delete', target: row })}

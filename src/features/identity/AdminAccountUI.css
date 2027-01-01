@@ -5,6 +5,8 @@
   align-items: center; justify-content: space-between; margin-bottom: var(--dd-space-2);
 }
 .dd-panel-head h1, .dd-panel h1 { font-family: var(--font-headline); margin: 0 0 var(--dd-space-2); }
+.dd-users-table-wrap, .dd-roles-table-wrap { position: relative; z-index: 1; }
+.dd-toolbar { position: relative; z-index: 0; }
 .dd-table-wrap { overflow-x: auto; border: 1px solid var(--outline-variant); border-radius: var(--radius-lg); background: var(--dd-surface); }
 .dd-table { width: 100%; border-collapse: collapse; font: inherit; color: var(--dd-text); }
 .dd-table th, .dd-table td { padding: var(--dd-space-2); text-align: left; border-bottom: 1px solid var(--outline-variant); vertical-align: top; }
