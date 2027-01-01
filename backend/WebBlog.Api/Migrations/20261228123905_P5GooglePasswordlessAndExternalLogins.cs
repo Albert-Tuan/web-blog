@@ -94,10 +94,7 @@ namespace WebBlog.Api.Migrations
                 nullable: false,
                 defaultValue: "");
 
-            // Backfill SearchText tạm thời cho legacy rows; CLI --task backfill (C# IdentityBackfill)
-            // là nguồn chuẩn xác duy nhất theo AccountNormalization.BuildSearchText / SearchKey.From
-            // (NFC + Trim + UpperInvariant) cho mọi dữ liệu, kể cả NFD và khoảng trắng tổ hợp.
-            migrationBuilder.Sql("UPDATE \"Users\" SET \"SearchText\" = \"DisplayName\" || ' ' || \"Email\" WHERE \"SearchText\" = '';");
+            // SearchText để rỗng; lệnh --task backfill tính theo AccountNormalization.BuildSearchText.
 
             migrationBuilder.AddColumn<DateTime>(
                 name: "UpdatedAt",
