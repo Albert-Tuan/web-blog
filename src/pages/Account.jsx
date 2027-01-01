@@ -5,6 +5,8 @@ import { authApi } from '../api/auth';
 import { apiError } from '../api/client';
 import '../features/identity/GoogleAccountUI.css';
 
+const CURRENT_YEAR = new Date().getFullYear();
+
 export default function Account() {
   const { user, logout, refresh } = useAuth();
   const [busy, setBusy] = useState(false);
@@ -157,7 +159,7 @@ export default function Account() {
           <label htmlFor="displayName">Tên hiển thị</label>
           <input id="displayName" required minLength={2} maxLength={80} value={form.displayName} onChange={e => setForm({ ...form, displayName: e.target.value })} />
           <label htmlFor="birthYear">Năm sinh</label>
-          <input id="birthYear" type="number" min="1900" max={2026} value={form.birthYear} onChange={e => setForm({ ...form, birthYear: e.target.value })} />
+          <input id="birthYear" type="number" min="1900" max={CURRENT_YEAR} value={form.birthYear} onChange={e => setForm({ ...form, birthYear: e.target.value })} />
           <label htmlFor="address">Địa chỉ</label>
           <input id="address" maxLength={255} value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} />
           <label htmlFor="phoneNumber">Số điện thoại</label>
