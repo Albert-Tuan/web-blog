@@ -11,6 +11,7 @@ export default function AuthPage({ mode }) {
   const { login, adminLogin, register, status, isAuthenticated, error: sessionError, refresh } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const googleRouteMessage = location.state?.googleMessage || '';
   const from = location.state?.from;
   // Chỉ giữ path nội bộ sạch (không kèm query như ?setup=1), nhưng vẫn bảo toàn returnUrl
   // có query hợp lệ từ guard (ví dụ /blog/new?from=... hay /admin/users?tab=all).
@@ -25,11 +26,9 @@ export default function AuthPage({ mode }) {
   const [pendingEmail, setPendingEmail] = useState('');
   const [resendMessage, setResendMessage] = useState('');
   const [googleEnabled, setGoogleEnabled] = useState(null);
-  const [googleMessage, setGoogleMessage] = useState(location.state?.googleMessage || '');
-
-  useEffect(() => {
-    if (location.state?.googleMessage) setGoogleMessage(location.state.googleMessage);
-  }, [location.state?.googleMessage]);
+  // Thông báo lỗi Google hoàn toàn suy từ route state do callback chuyển hướng tới;
+  // không đồng bộ state trong effect để tránh render cascade và giữ lại thông báo cũ.
+  const googleMessage = googleRouteMessage;
 
   useEffect(() => {
     if (registering || pendingEmail) return;
@@ -40,7 +39,6 @@ export default function AuthPage({ mode }) {
   }, [registering, pendingEmail]);
 
   function startGoogle() {
-    setGoogleMessage('');
     const destinationParam = destination !== '/account' ? `&returnUrl=${encodeURIComponent(destination)}` : '';
     window.location.assign(authApi.googleStartUrl(admin ? 'admin' : 'site') + destinationParam);
   }

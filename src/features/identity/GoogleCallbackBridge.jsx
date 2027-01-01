@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 
@@ -36,8 +36,12 @@ export default function GoogleCallbackBridge() {
   const location = useLocation();
   const navigate = useNavigate();
   const { refresh } = useAuth();
+  const handled = useRef(false);
 
   useEffect(() => {
+    // StrictMode mount lại effect trong dev: chỉ xử lý callback một lần cho cùng search.
+    if (handled.current) return;
+    handled.current = true;
     const params = new URLSearchParams(location.search);
     const error = params.get('error');
     const linked = params.get('linked');
@@ -58,7 +62,7 @@ export default function GoogleCallbackBridge() {
     // Đăng nhập/link thành công: làm mới phiên từ server trước khi chuyển tiếp,
     // không tin cache localStorage để xác định quyền.
     refresh().finally(() => navigate(destination, { replace: true, state: linked === 'ok' ? { googleNotice: 'Đã liên kết Google.' } : undefined }));
-  }, []); // Chỉ xử lý một lần cho mỗi lần callback mount; location.search không đổi trong lifecycle này.
+  }, [location.search, navigate, refresh]);
 
   // Tránh render trống trong lúc chờ điều hướng.
   return <main className="main-content"><div className="container"><p>Đang hoàn tất đăng nhập Google…</p></div></main>;
