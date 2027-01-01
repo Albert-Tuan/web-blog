@@ -67,6 +67,7 @@ export default function AuthProvider({ children }) {
       cancelPending();
       window.removeEventListener('storage', sync);
       window.removeEventListener('webblog:unauthorized', expired);
+      window.removeEventListener('focus', refreshBackground);
     };
   }, [refresh, refreshBackground, applyUser]);
 
