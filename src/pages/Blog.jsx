@@ -1,71 +1,121 @@
-import { Link, useSearchParams } from 'react-router-dom';
-import { postsApi } from '../api/posts';
-import { useApi } from '../hooks/useApi';
-import ApiStatus from '../components/ApiStatus';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { categoriesApi, postsApi } from '../api/posts';
+import { apiError } from '../api/client';
 import PostCard from '../components/PostCard';
+import { useUrlQuery } from '../hooks/useUrlQuery';
+import { AsyncState, ListToolbar, Pagination } from '../shared';
+
+const ALLOWED = ['search', 'categoryId', 'tag', 'isPremium', 'sortBy', 'sortOrder', 'page', 'pageSize'];
+const SORTS = [
+  { value: 'publishedAt|desc', label: 'Mới xuất bản' },
+  { value: 'publishedAt|asc', label: 'Cũ nhất trước' },
+  { value: 'title|asc', label: 'Tiêu đề A–Z' },
+  { value: 'title|desc', label: 'Tiêu đề Z–A' },
+];
 
 function Blog() {
-  const [params, setParams] = useSearchParams();
-  const selectedTag = params.get('tag');
-  const setSelectedTag = tag => setParams(tag ? { tag } : {});
-  const state = useApi(postsApi.list);
-  const allPosts = state.data || [];
-  
-  // Get unique tags
-  const allTags = [...new Set(allPosts.flatMap(post => post.tags))].sort();
-  
-  // Filter posts by tag
-  const filteredPosts = selectedTag 
-    ? allPosts.filter(post => post.tags.some(tag => tag.toLocaleLowerCase() === selectedTag.toLocaleLowerCase()))
-    : allPosts;
+  const { query, onChange, onPage, requestKey } = useUrlQuery(ALLOWED, 'publishedAt|desc');
+  const [data, setData] = useState(null);
+  const [categories, setCategories] = useState([]);
+  const [error, setError] = useState('');
+  const [epoch, setEpoch] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    categoriesApi.list({ page: 1, pageSize: 50, sortBy: 'name', sortOrder: 'asc' }, controller.signal)
+      .then(result => { if (!controller.signal.aborted) setCategories(result.items || []); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    postsApi.list(JSON.parse(requestKey), controller.signal)
+      .then(result => {
+        if (controller.signal.aborted) return;
+        setData(result);
+        setError('');
+        if (result.totalPages > 0 && result.page > result.totalPages) onPage(result.totalPages);
+      })
+      .catch(err => {
+        if (!controller.signal.aborted) setError(apiError(err));
+      });
+    return () => controller.abort();
+  }, [requestKey, epoch, onPage]);
+
+  const filters = useMemo(() => [
+    {
+      key: 'categoryId',
+      label: 'Danh mục',
+      options: categories.map(cat => ({ value: String(cat.id), label: `${cat.name} (${cat.postCount})` })),
+    },
+    {
+      key: 'tag',
+      label: 'Thẻ (Tag)',
+      type: 'text',
+      placeholder: 'Nhập tên tag…',
+    },
+    {
+      key: 'isPremium',
+      label: 'Loại bài',
+      options: [
+        { value: 'false', label: 'Miễn phí' },
+        { value: 'true', label: 'Premium' },
+      ],
+    },
+  ], [categories]);
 
   return (
-    <main className="main-content">
+    <main className="main-content dd-blog-page">
       <div className="container">
         <section className="page-header">
-          <h1>📝 Tất cả bài viết</h1>
-          <p className="subtitle">{allPosts.length} bài viết • Cập nhật liên tục</p>
-          <Link to="/blog/new" className="read-more">＋ Tạo bài viết</Link>
+          <div className="dd-panel-head">
+            <div>
+              <h1>📝 Tất cả bài viết</h1>
+              <p className="subtitle">
+                {data ? `${data.totalItems} bài viết phù hợp` : 'Đang tải danh sách bài viết…'}
+              </p>
+            </div>
+            <Link to="/blog/new" className="dd-btn dd-btn-primary">＋ Tạo bài viết</Link>
+          </div>
         </section>
-        <ApiStatus {...state} />
 
-        {/* Tag Filter */}
-        <div className="tags-cloud mb-xl fade-in">
-          <button 
-            className={`tag-item ${!selectedTag ? 'active' : ''}`}
-            onClick={() => setSelectedTag(null)}
-            style={{
-              background: !selectedTag ? 'var(--primary-container)' : undefined,
-              color: !selectedTag ? 'var(--on-primary-container)' : undefined
-            }}
-          >
-            Tất cả
-          </button>
-          {allTags.map(tag => (
-            <button
-              key={tag}
-              className={`tag-item ${selectedTag === tag ? 'active' : ''}`}
-              onClick={() => setSelectedTag(tag)}
-              style={{
-                background: selectedTag === tag ? 'var(--primary-container)' : undefined,
-                color: selectedTag === tag ? 'var(--on-primary-container)' : undefined
-              }}
-            >
-              {tag}
-            </button>
-          ))}
-        </div>
+        <ListToolbar query={query} onChange={onChange} filters={filters} sorts={SORTS} />
 
-        {/* Posts Grid */}
-        <div className="blog-grid">
-          {filteredPosts.map(post => (
-            <PostCard key={post.id} post={post} />
-          ))}
-        </div>
-
-        {!state.loading && !state.error && filteredPosts.length === 0 && (
-          <p className="text-center">Không có bài viết nào với tag này.</p>
+        {(query.categoryId || query.tag || query.isPremium) && (
+          <div className="dd-active-filter">
+            <span>Đang lọc:</span>
+            {query.categoryId && (
+              <span className="dd-cat-pill">
+                Danh mục: {categories.find(c => String(c.id) === String(query.categoryId))?.name ?? `#${query.categoryId}`}
+              </span>
+            )}
+            {query.tag && <span className="tag">Tag: {query.tag}</span>}
+            {query.isPremium && <span className="dd-badge dd-badge-premium">{query.isPremium === 'true' ? 'Premium' : 'Miễn phí'}</span>}
+          </div>
         )}
+
+        <AsyncState
+          loading={!data && !error}
+          error={error}
+          empty={data?.totalItems === 0}
+          onRetry={() => { setError(''); setEpoch(v => v + 1); }}
+        >
+          <div className="blog-grid">
+            {data?.items.map(post => (
+              <PostCard key={post.id} post={post} />
+            ))}
+          </div>
+
+          <Pagination
+            page={data?.page}
+            pageSize={data?.pageSize}
+            totalItems={data?.totalItems}
+            totalPages={data?.totalPages}
+            onPage={onPage}
+          />
+        </AsyncState>
       </div>
     </main>
   );

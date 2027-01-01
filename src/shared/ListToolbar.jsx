@@ -1,6 +1,7 @@
 // Thanh công cụ danh sách dùng chung: ô tìm, các bộ lọc và sắp xếp.
 // query: object giá trị hiện tại trên URL · onChange(patch): object các trường đổi.
-// filters: [{ key, label, options: [{ value, label }] }] · sorts: [{ value, label }].
+// filters: [{ key, label, options?: [{ value, label }], type?: 'date'|'number'|'text', min?, placeholder? }]
+// sorts: [{ value, label }].
 // Chủ trang giữ query trên URL và tự gọi API; component này chỉ phát thay đổi.
 import { useEffect, useState } from 'react';
 
@@ -13,7 +14,7 @@ export default function ListToolbar({ query = {}, onChange, filters = [], sorts 
   const search = draft.source === (query.search ?? '') ? draft.value : (query.search ?? '');
   const sortValue = query.sort ?? (query.sortBy && query.sortOrder ? `${query.sortBy}|${query.sortOrder}` : (sorts[0]?.value ?? ''));
 
-  // Debounce 300ms trên chính giá trị ô tìm; hủy timer khi gõ tiếp hoặc unmount.
+  // Debounce 300ms duy nhất trên chính giá trị ô tìm; hủy timer khi gõ tiếp hoặc unmount.
   useEffect(() => {
     if (search === (query.search ?? '')) return undefined;
     const timer = setTimeout(() => onChange?.({ search: search.trim() }), 300);
@@ -24,6 +25,11 @@ export default function ListToolbar({ query = {}, onChange, filters = [], sorts 
     setDraft({ value: '', source: '' });
     setFiltersOpen(false);
     onChange?.({ reset: true });
+  }
+
+  function changeSort(value) {
+    const [sortBy, sortOrder] = (value || '|').split('|');
+    onChange?.({ sort: value, sortBy: sortBy || undefined, sortOrder: sortOrder || undefined });
   }
 
   return (
@@ -60,16 +66,27 @@ export default function ListToolbar({ query = {}, onChange, filters = [], sorts 
         {filters.map(filter => (
           <label key={filter.key} className="dd-field">
             <span>{filter.label}</span>
-            <select
-              name={filter.key}
-              value={query[filter.key] ?? ''}
-              onChange={event => update(filter.key, event.target.value)}
-            >
-              <option value="">Tất cả</option>
-              {filter.options.map(option => (
-                <option key={String(option.value)} value={String(option.value)}>{option.label}</option>
-              ))}
-            </select>
+            {Array.isArray(filter.options) ? (
+              <select
+                name={filter.key}
+                value={query[filter.key] ?? ''}
+                onChange={event => update(filter.key, event.target.value)}
+              >
+                <option value="">Tất cả</option>
+                {filter.options.map(option => (
+                  <option key={String(option.value)} value={String(option.value)}>{option.label}</option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type={filter.type || 'text'}
+                name={filter.key}
+                value={query[filter.key] ?? ''}
+                min={filter.min}
+                placeholder={filter.placeholder || ''}
+                onChange={event => update(filter.key, event.target.value)}
+              />
+            )}
           </label>
         ))}
 
@@ -79,7 +96,7 @@ export default function ListToolbar({ query = {}, onChange, filters = [], sorts 
             <select
               name="sort"
               value={sortValue}
-              onChange={event => update('sort', event.target.value)}
+              onChange={event => changeSort(event.target.value)}
             >
               {sorts.map(sort => (
                 <option key={sort.value} value={sort.value}>{sort.label}</option>

@@ -5,7 +5,7 @@ import { routesFor } from '../shared/routes';
 
 // Header điều hướng: menu lấy từ manifest, không hardcode trùng đường dẫn với manifest.
 // main: công khai · account: đã đăng nhập · admin: chỉ Admin.
-// Trên <=768px có nút mở/đóng menu với aria-expanded/aria-controls, Escape và tự đóng khi chọn route.
+// Trên <=900px có nút mở/đóng menu với aria-expanded/aria-controls, Escape và tự đóng khi chọn route.
 export default function Header() {
   const location = useLocation();
   const { user, isAuthenticated, status, logout } = useAuth();
@@ -71,7 +71,16 @@ export default function Header() {
 
       <nav id={navId} className={`navbar${menuOpen ? ' is-open' : ''}`} aria-label="Điều hướng chính">
         <div className="container">
-          <ul className="nav-list">
+          <button
+            type="button"
+            className="dd-nav-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="dd-main-nav"
+            onClick={() => setMenuOpen(open => !open)}
+          >
+            {menuOpen ? '✕ Đóng menu' : '☰ Menu'}
+          </button>
+          <ul id="dd-main-nav" className={`nav-list ${menuOpen ? 'is-open' : ''}`}>
             {mainLinks.map(route => (
               <li key={route.path}>
                 <Link to={route.path} onClick={closeOnLink}

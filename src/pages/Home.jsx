@@ -1,45 +1,81 @@
+import { useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { postsApi } from '../api/posts';
 import { useApi } from '../hooks/useApi';
-import ApiStatus from '../components/ApiStatus';
 import PostCard from '../components/PostCard';
+import { AsyncState } from '../shared';
 
 function Home() {
-  const state = useApi(postsApi.list);
-  const posts = state.data || [];
+  const loadLatest = useCallback(
+    signal => postsApi.list({ page: 1, pageSize: 3, sortBy: 'publishedAt', sortOrder: 'desc' }, signal),
+    [],
+  );
+  const state = useApi(loadLatest);
+  const posts = state.data?.items || [];
+
   return (
-    <main className="main-content">
+    <main className="main-content dd-blog-page">
       <div className="container">
-        {/* Hero Section */}
         <section className="hero mb-xl fade-in">
-          <h1>Chào mừng đến với Nhật Ký Lập Trình! 👋</h1>
+          <h1>Chào mừng đến với DevDiary! 📔</h1>
           <p>
-            Đây là nơi tôi ghi lại hành trình tự học lập trình từ con số 0. 
-            Mỗi ngày một bài học, mỗi tuần một dự án nhỏ. Cùng nhau tiến bộ nhé!
+            DevDiary là không gian cùng nhau ghi lại nhật ký tự học lập trình, tìm kiếm bài viết theo chủ đề,
+            trao đổi qua bình luận và khám phá các bài chuyên sâu dành cho thành viên.
           </p>
+          <div className="dd-hero-actions">
+            <Link to="/blog" className="dd-btn dd-btn-primary">Đọc bài viết</Link>
+            <Link to="/blog/new" className="dd-btn">Viết nhật ký</Link>
+            <Link to="/premium" className="dd-btn">Gói chuyên sâu</Link>
+          </div>
           <div className="divider"></div>
         </section>
 
-        {/* Latest Posts */}
-        <section className="mb-xl">
-          <h2 className="text-center mb-lg">📌 Bài viết mới nhất</h2>
-          <ApiStatus {...state} />
-          {!state.loading && !state.error && posts.length === 0 && <p>Chưa có bài viết.</p>}
-          <div className="blog-grid">
-            {posts.slice(0, 3).map(post => (
-              <PostCard key={post.id} post={post} />
-            ))}
+        <section className="mb-xl" aria-label="Tính năng nổi bật của DevDiary">
+          <div className="dd-service-grid">
+            <article className="dd-service-card">
+              <h3>✍️ Viết nhật ký học tập</h3>
+              <p>Ghi chú tiến độ hằng ngày, lưu nháp, gắn danh mục và thẻ chủ đề rõ ràng.</p>
+            </article>
+            <article className="dd-service-card">
+              <h3>🔎 Tìm bài & phân loại</h3>
+              <p>Tra cứu nhanh theo tiêu đề, tóm tắt, nội dung bài viết, danh mục và tag tiếng Việt.</p>
+            </article>
+            <article className="dd-service-card">
+              <h3>💬 Bình luận & trao đổi</h3>
+              <p>Thảo luận trực tiếp dưới từng bài viết, lọc theo tác giả hoặc thời gian.</p>
+            </article>
+            <article className="dd-service-card">
+              <h3>⭐ Nội dung chuyên sâu</h3>
+              <p>Mở khóa toàn văn các bài kỹ thuật chuyên sâu với gói thành viên <Link to="/premium">Premium</Link>.</p>
+            </article>
           </div>
         </section>
 
-        {/* About teaser */}
+        <section className="mb-xl">
+          <div className="dd-panel-head">
+            <h2>📌 Bài viết mới nhất</h2>
+            <Link to="/blog" className="read-more">Xem tất cả bài viết →</Link>
+          </div>
+          <AsyncState loading={state.loading} error={state.error} empty={posts.length === 0} onRetry={state.retry}>
+            <div className="blog-grid">
+              {posts.map(post => (
+                <PostCard key={post.id} post={post} />
+              ))}
+            </div>
+          </AsyncState>
+        </section>
+
         <section className="about-content text-center fade-in">
-          <h2>Về blog này</h2>
+          <h2>Về DevDiary</h2>
           <p>
-            Tôi bắt đầu học lập trình từ đầu năm 2024 với ước mơ trở thành một lập trình viên chuyên nghiệp.
-            Blog này là nơi tôi chia sẻ những gì đã học được, những lỗi đã mắc phải, và những giải pháp đã tìm ra.
+            Chúng mình xây dựng DevDiary với mong muốn tạo một góc nhỏ bền bỉ cho hành trình học code:
+            chia sẻ bài học thực tế, lỗi thường gặp và kinh nghiệm triển khai dự án.
           </p>
           <p>
-            <strong>Công nghệ đang học:</strong> React, Node.js, Python, SQL...
+            <strong>Tìm hiểu thêm:</strong>{' '}
+            <Link to="/about">Đội ngũ thực hiện</Link>
+            {' • '}
+            <Link to="/contact">Liên hệ với chúng mình</Link>
           </p>
         </section>
       </div>
