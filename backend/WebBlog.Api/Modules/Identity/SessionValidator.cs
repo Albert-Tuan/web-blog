@@ -36,7 +36,10 @@ public sealed class SessionValidator(BlogDbContext db, TimeProvider time)
             : displayName;
 
     /// <summary>Quy tắc dựng principal duy nhất, dùng cả khi cấp phiên lẫn khi xác minh request sau.</summary>
-    public static ClaimsPrincipal BuildPrincipal(SessionIdentity identity, bool reauthenticated = false)
+    /// <summary>Khoảng thời gian hiệu lực của xác thực mật khẩu gần đây (Spec v1.2, quyết định TL).</summary>
+    public static readonly TimeSpan ReauthWindow = TimeSpan.FromMinutes(5);
+
+    public static ClaimsPrincipal BuildPrincipal(SessionIdentity identity, string? reauthAt = null)
     {
         var claims = new List<Claim>
         {
@@ -45,7 +48,11 @@ public sealed class SessionValidator(BlogDbContext db, TimeProvider time)
             new("session_id", identity.SessionId)
         };
         if (identity.RoleCode is not null) claims.Add(new Claim(ClaimTypes.Role, identity.RoleCode));
-        if (reauthenticated) claims.Add(new Claim("reauth", "password"));
+        if (reauthAt is not null)
+        {
+            claims.Add(new Claim("reauth", "password"));
+            claims.Add(new Claim("reauth_time", reauthAt));
+        }
         return new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
     }
 

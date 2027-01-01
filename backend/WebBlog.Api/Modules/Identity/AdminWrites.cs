@@ -16,22 +16,44 @@ public sealed class AdminWrites(WriteTransaction writes, EmailVerificationServic
 {
     public sealed record Failure(AdminOperationError Error, string? Message = null);
 
+    /// <summary>Kết quả tạo Admin: chỉ thành công khi có User + token đã commit và mail đã gửi.</summary>
+    public sealed record CreateAdminOutcome(
+        AdminOperationError? Error = null,
+        string? VerificationToken = null,
+        bool MailSent = true)
+    {
+        public bool Succeeded => Error is null;
+        public static CreateAdminOutcome Fail(AdminOperationError error) => new(error);
+        public static CreateAdminOutcome Ok(string token, bool mailSent) => new(null, token, mailSent);
+    }
+
+    /// <summary>Kết quả đặt lại mật khẩu: phân biệt commit thành công với thông báo mail sau commit.</summary>
+    public sealed record ResetPasswordOutcome(
+        AdminOperationError? Error = null,
+        bool PasswordChanged = false,
+        bool NotificationSent = true)
+    {
+        public bool Succeeded => Error is null;
+        public static ResetPasswordOutcome Fail(AdminOperationError error) => new(error);
+        public static ResetPasswordOutcome Ok(bool notificationSent) => new(null, true, notificationSent);
+    }
+
     /// <summary>Tạo Admin chờ xác minh email. Trùng email → 409; không nâng quyền tài khoản có sẵn.</summary>
-    public async Task<Failure?> CreateAdminAsync(int callerId, string? sessionId,
+    public async Task<CreateAdminOutcome> CreateAdminAsync(int callerId, string? sessionId,
         string email, string displayName, string password, CancellationToken ct)
     {
         var normalized = email.Trim().ToUpperInvariant();
         var display = AccountNormalization.NormalizeDisplayName(displayName);
-        string? rawToken = null;
         try
         {
-            var result = await writes.RunAsync(async (db, token) =>
+            // User và EmailVerification cùng một WriteTransaction; mọi attempt dùng scope/rawToken riêng.
+            var (error, rawToken) = await writes.RunAsync(async (db, token) =>
             {
                 var callerError = await VerifyCallerAsync(db, callerId, sessionId, token);
                 if (callerError is not null) return (callerError, (string?)null);
 
                 if (await db.Users.AnyAsync(u => u.NormalizedEmail == normalized, token))
-                    return (AdminOperationError.NotFound, (string?)null); // Đánh dấu trùng riêng bên dưới.
+                    return ((AdminOperationError?)AdminOperationError.DuplicateEmail, (string?)null);
 
                 var now = time.GetUtcNow().UtcDateTime;
                 var adminRoleId = await db.Roles.Where(r => r.Code == "Admin").Select(r => r.Id).SingleAsync(token);
@@ -45,25 +67,28 @@ public sealed class AdminWrites(WriteTransaction writes, EmailVerificationServic
                 user.PasswordHash = hasher.HashPassword(user, password);
                 db.Users.Add(user);
                 await db.SaveChangesAsync(token);
-                return (AdminOperationError.SessionInvalid, EmailVerificationService.CreateToken(db, user.Id, now));
-            }, result => result.Item1 == AdminOperationError.SessionInvalid && result.Item2 is not null, ct);
+                // Token được thêm vào cùng DbContext/transaction, SaveChangesAsync trước khi commit.
+                // Nếu insert token lỗi, WriteTransaction rollback cả User lẫn token.
+                var issuedToken = EmailVerificationService.CreateToken(db, user.Id, now);
+                await db.SaveChangesAsync(token);
+                return ((AdminOperationError?)null, issuedToken);
+            }, result => result.Item1 is null && result.Item2 is not null, ct);
 
-            if (result.Item1 == AdminOperationError.SessionInvalid && result.Item2 is null)
-                return new Failure(AdminOperationError.SessionInvalid);
-            if (result.Item2 is not null)
+            if (error is not null) return CreateAdminOutcome.Fail(error.Value);
+            // Mail chỉ gửi SAU KHI transaction đã commit (không giữ SQLite write lock).
+            // Lỗi mail không rollback: user vẫn chờ xác minh và có thể phục hồi bằng resend.
+            try
             {
-                rawToken = result.Item2;
-                try { await verifications.SendAsync(email.Trim(), rawToken, ct); }
-                catch (Exception error) when (EmailVerificationService.IsMailFailure(error, ct))
-                {
-                    return new Failure(AdminOperationError.MailUnavailable);
-                }
-                return null;
+                await verifications.SendAsync(email.Trim(), rawToken!, ct);
+                return CreateAdminOutcome.Ok(rawToken!, mailSent: true);
             }
-            return new Failure(AdminOperationError.DuplicateEmail);
+            catch (Exception mailError) when (EmailVerificationService.IsMailFailure(mailError, ct))
+            {
+                return CreateAdminOutcome.Ok(rawToken!, mailSent: false);
+            }
         }
-        catch (DatabaseBusyException) { return new Failure(AdminOperationError.DatabaseBusy); }
-        catch (DatabaseLockedException) { return new Failure(AdminOperationError.DatabaseLocked); }
+        catch (DatabaseBusyException) { return CreateAdminOutcome.Fail(AdminOperationError.DatabaseBusy); }
+        catch (DatabaseLockedException) { return CreateAdminOutcome.Fail(AdminOperationError.DatabaseLocked); }
     }
 
     /// <summary>Cập nhật hồ sơ người dùng khác (không đổi role/email). Version optimistic.</summary>
@@ -102,7 +127,7 @@ public sealed class AdminWrites(WriteTransaction writes, EmailVerificationServic
     }
 
     /// <summary>Đặt lại mật khẩu cho Admin khác; thu hồi phiên đích trong cùng transaction, gửi thông báo sau commit.</summary>
-    public async Task<Failure?> ResetAdminPasswordAsync(int callerId, string? sessionId, int targetId,
+    public async Task<ResetPasswordOutcome> ResetAdminPasswordAsync(int callerId, string? sessionId, int targetId,
         string newPassword, int expectedVersion, CancellationToken ct)
     {
         string? email = null;
@@ -130,25 +155,28 @@ public sealed class AdminWrites(WriteTransaction writes, EmailVerificationServic
                 return (Failure?)null;
             }, result => result is null, ct);
 
-            if (failure is not null || email is null) return failure;
+            if (failure is not null || email is null) return ResetPasswordOutcome.Fail(failure?.Error ?? AdminOperationError.NotFound);
 
-            try { await mail.SendPasswordChangedAsync(email, ct); }
-            catch (Exception error) when (EmailVerificationService.IsMailFailure(error, ct))
+            try
             {
-                // Mật khẩu đã đổi và phiên đã thu hồi: báo 503 kèm hành động thử lại, không rollback.
-                return new Failure(AdminOperationError.MailUnavailable);
+                await mail.SendPasswordChangedAsync(email, ct);
+                return ResetPasswordOutcome.Ok(notificationSent: true);
             }
-            return null;
+            catch (Exception mailError) when (EmailVerificationService.IsMailFailure(mailError, ct))
+            {
+                // Mật khẩu đã đổi và phiên đã thu hồi: báo committed kèm cảnh báo, không rollback, không retry.
+                return ResetPasswordOutcome.Ok(notificationSent: false);
+            }
         }
-        catch (DatabaseBusyException) { return new Failure(AdminOperationError.DatabaseBusy); }
-        catch (DatabaseLockedException) { return new Failure(AdminOperationError.DatabaseLocked); }
+        catch (DatabaseBusyException) { return ResetPasswordOutcome.Fail(AdminOperationError.DatabaseBusy); }
+        catch (DatabaseLockedException) { return ResetPasswordOutcome.Fail(AdminOperationError.DatabaseLocked); }
     }
 
-    private static async Task<AdminOperationError?> VerifyCallerAsync(
+    private async Task<AdminOperationError?> VerifyCallerAsync(
         BlogDbContext db, int callerId, string? sessionId, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(sessionId)) return AdminOperationError.SessionInvalid;
-        var now = TimeProvider.System.GetUtcNow().UtcDateTime;
+        var now = time.GetUtcNow().UtcDateTime;
         var session = await db.AuthSessions.AsNoTracking()
             .AnyAsync(s => s.Id == sessionId && s.UserId == callerId && s.ExpiresAt > now, ct);
         if (!session) return AdminOperationError.SessionInvalid;

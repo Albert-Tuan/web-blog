@@ -49,10 +49,11 @@ public class AdminUsersController(AdminAccountService accounts, AdminWrites writ
     [HttpPost("admins")]
     public async Task<ActionResult<AdminUserDetail>> CreateAdmin(CreateAdminRequest request, CancellationToken ct)
     {
-        var failure = await writes.CreateAdminAsync(CallerId, CurrentSessionId,
+        var outcome = await writes.CreateAdminAsync(CallerId, CurrentSessionId,
             request.Email, request.DisplayName, request.Password, ct);
-        if (failure is not null) return MapFailure(failure);
+        if (!outcome.Succeeded) return MapDomainError(outcome.Error);
         var user = await db.Users.AsNoTracking().SingleAsync(u => u.NormalizedEmail == request.Email.Trim().ToUpperInvariant(), ct);
+        if (!outcome.MailSent) Response.Headers.Append("X-Notification-Warning", "verification_mail_unavailable");
         return CreatedAtAction(nameof(GetUser), new { id = user.Id },
             AdminUserDetail.From(user, "Admin"));
     }
@@ -62,7 +63,7 @@ public class AdminUsersController(AdminAccountService accounts, AdminWrites writ
     {
         var failure = await writes.UpdateUserAsync(CallerId, CurrentSessionId, id,
             request.DisplayName, request.BirthYear, request.Address, request.PhoneNumber, request.Version, ct);
-        if (failure is not null) return MapFailure(failure);
+        if (failure is not null) return MapDomainError(failure.Error);
         var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == id, ct);
         var role = await db.Roles.AsNoTracking().Where(r => r.Id == user.RoleId).Select(r => r.Code)
             .SingleOrDefaultAsync(ct);
@@ -94,9 +95,17 @@ public class AdminUsersController(AdminAccountService accounts, AdminWrites writ
     [HttpPut("admins/{id:int}/password")]
     public async Task<IActionResult> ResetAdminPassword(int id, ResetAdminPasswordRequest request, CancellationToken ct)
     {
-        var failure = await writes.ResetAdminPasswordAsync(CallerId, CurrentSessionId, id,
+        var outcome = await writes.ResetAdminPasswordAsync(CallerId, CurrentSessionId, id,
             request.NewPassword, request.Version, ct);
-        return failure is null ? NoContent() : MapFailure(failure);
+        if (!outcome.Succeeded) return MapDomainError(outcome.Error);
+        if (outcome.NotificationSent) return NoContent();
+        // Ngoại lệ contract đã duyệt: mật khẩu và phiên đã commit, chỉ email thông báo lỗi.
+        return Ok(new
+        {
+            passwordChanged = outcome.PasswordChanged,
+            notificationSent = outcome.NotificationSent,
+            warning = "password_changed_mail_unavailable"
+        });
     }
 
     [HttpDelete("users/{id:int}")]
@@ -140,8 +149,6 @@ public class AdminUsersController(AdminAccountService accounts, AdminWrites writ
         AdminOperationError.DatabaseLocked => CodeProblem(503, "database_locked", "Cơ sở dữ liệu đang khóa. Vui lòng thử lại."),
         _ => CodeProblem(500, "operation_failed", "Thao tác không thành công.")
     };
-
-    private static ActionResult MapFailure(AdminWrites.Failure failure) => MapDomainError(failure.Error);
 
     private static ActionResult CodeProblem(int status, string code, string title) =>
         new ObjectResult(new ProblemDetails

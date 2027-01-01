@@ -48,6 +48,10 @@ namespace WebBlog.Api.Migrations
                 nullable: false,
                 defaultValue: "");
 
+            // Backfill DisplayName cho user cũ trước khi áp CHECK constraint.
+            // Quy tắc TL: 'Thành viên ' || Id (Id không liên tiếp vẫn hợp lệ).
+            migrationBuilder.Sql("UPDATE \"Users\" SET \"DisplayName\" = 'Thành viên ' || \"Id\" WHERE \"DisplayName\" = '' OR length(\"DisplayName\") < 2;");
+
             migrationBuilder.AddColumn<bool>(
                 name: "EmailConfirmed",
                 table: "Users",
@@ -55,12 +59,17 @@ namespace WebBlog.Api.Migrations
                 nullable: false,
                 defaultValue: false);
 
+            // F0 legacy accounts không có bằng chứng xác minh email: mặc định false (cột đã ở false),
+            // bắt buộc xác nhận email qua resend/verify trước khi đăng nhập. Không tự đặt true.
+
             migrationBuilder.AddColumn<bool>(
                 name: "IsActive",
                 table: "Users",
                 type: "INTEGER",
                 nullable: false,
                 defaultValue: true);
+
+            migrationBuilder.Sql("UPDATE \"Users\" SET \"IsActive\" = 1;");
 
             migrationBuilder.AddColumn<string>(
                 name: "PhoneNumber",
@@ -76,12 +85,19 @@ namespace WebBlog.Api.Migrations
                 nullable: false,
                 defaultValue: 1);
 
+            migrationBuilder.Sql("UPDATE \"Users\" SET \"RoleId\" = 1 WHERE \"RoleId\" IS NULL OR \"RoleId\" = 0;");
+
             migrationBuilder.AddColumn<string>(
                 name: "SearchText",
                 table: "Users",
                 type: "TEXT",
                 nullable: false,
                 defaultValue: "");
+
+            // Backfill SearchText tạm thời cho legacy rows; CLI --task backfill (C# IdentityBackfill)
+            // là nguồn chuẩn xác duy nhất theo AccountNormalization.BuildSearchText / SearchKey.From
+            // (NFC + Trim + UpperInvariant) cho mọi dữ liệu, kể cả NFD và khoảng trắng tổ hợp.
+            migrationBuilder.Sql("UPDATE \"Users\" SET \"SearchText\" = \"DisplayName\" || ' ' || \"Email\" WHERE \"SearchText\" = '';");
 
             migrationBuilder.AddColumn<DateTime>(
                 name: "UpdatedAt",
@@ -90,12 +106,17 @@ namespace WebBlog.Api.Migrations
                 nullable: false,
                 defaultValue: new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified));
 
+            // Backfill UpdatedAt = CreatedAt cho user cũ để thỏa CHECK UpdatedAt >= CreatedAt.
+            migrationBuilder.Sql("UPDATE \"Users\" SET \"UpdatedAt\" = \"CreatedAt\";");
+
             migrationBuilder.AddColumn<int>(
                 name: "Version",
                 table: "Users",
                 type: "INTEGER",
                 nullable: false,
                 defaultValue: 1);
+
+            migrationBuilder.Sql("UPDATE \"Users\" SET \"Version\" = 1 WHERE \"Version\" IS NULL OR \"Version\" < 1;");
 
             migrationBuilder.CreateTable(
                 name: "EmailVerifications",
@@ -166,6 +187,9 @@ namespace WebBlog.Api.Migrations
                     table.CheckConstraint("CK_Roles_Description_Length", "length(\"Description\") <= 200");
                     table.CheckConstraint("CK_Roles_IsSystem_Bool", "\"IsSystem\" IN (0, 1)");
                 });
+
+            // Thu hồi phiên cũ đúng một lần tại thời điểm chuyển đổi (D20/D24).
+            migrationBuilder.Sql("DELETE FROM \"AuthSessions\";");
 
             migrationBuilder.InsertData(
                 table: "Roles",

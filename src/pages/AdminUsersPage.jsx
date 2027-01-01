@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { adminApi } from '../api/admin';
 import { apiError } from '../api/client';
-import { AsyncState, ListToolbar, Pagination } from '../shared';
+import { AsyncState, ConfirmDialog, Dialog, ListToolbar, Pagination } from '../shared';
+import { parseBoolean, sortParams, useListQuery } from '../shared/listQuery';
 
+const CURRENT_YEAR = new Date().getFullYear();
 const USER_SORTS = [
   { value: 'createdAt|desc', label: 'Mới tạo trước' },
   { value: 'createdAt|asc', label: 'Cũ trước' },
@@ -13,57 +14,51 @@ const USER_SORTS = [
   { value: 'email|desc', label: 'Email Z–A' },
 ];
 
+const STATUS_FILTER = { key: 'isActive', label: 'Trạng thái', options: [{ value: 'true', label: 'Đang hoạt động' }, { value: 'false', label: 'Đã khóa' }] };
+
 const USER_FILTERS = [
   { key: 'role', label: 'Vai trò', options: [{ value: 'User', label: 'User' }, { value: 'Admin', label: 'Admin' }] },
-  { key: 'isActive', label: 'Trạng thái', options: [{ value: 'true', label: 'Đang hoạt động' }, { value: 'false', label: 'Đã khóa' }] },
+  STATUS_FILTER,
   { key: 'emailConfirmed', label: 'Xác minh email', options: [{ value: 'true', label: 'Đã xác nhận' }, { value: 'false', label: 'Chưa xác nhận' }] },
 ];
 
-const ADMIN_ALLOWED = ['search', 'isActive', 'sort', 'page', 'pageSize'];
-const USER_ALLOWED = ['search', 'role', 'isActive', 'emailConfirmed', 'sort', 'page', 'pageSize'];
+const ADMIN_ALLOWED = ['search', 'isActive', 'sort', 'sortBy', 'sortOrder', 'page', 'pageSize'];
+const USER_ALLOWED = ['search', 'role', 'isActive', 'emailConfirmed', 'sort', 'sortBy', 'sortOrder', 'page', 'pageSize'];
 
-const ADMIN_FILTERS = [
-  { key: 'isActive', label: 'Trạng thái', options: [{ value: 'true', label: 'Đang hoạt động' }, { value: 'false', label: 'Đã khóa' }] },
+const ADMIN_FILTERS = [STATUS_FILTER];
+
+const EDIT_FIELDS = [
+  { name: 'displayName', label: 'Tên hiển thị', required: true, minLength: 2, maxLength: 80 },
+  { name: 'birthYear', label: 'Năm sinh', type: 'number', min: 1900, max: CURRENT_YEAR },
+  { name: 'address', label: 'Địa chỉ', maxLength: 255 },
+  { name: 'phoneNumber', label: 'Số điện thoại', maxLength: 20 },
+];
+const CREATE_FIELDS = [
+  { name: 'displayName', label: 'Tên hiển thị', required: true, minLength: 2, maxLength: 80 },
+  { name: 'email', label: 'Email', type: 'email', required: true, maxLength: 254 },
+  { name: 'password', label: 'Mật khẩu', type: 'password', required: true, minLength: 12, maxLength: 128 },
+];
+const ACTIVE_FIELDS = [
+  { name: 'isActive', label: 'Trạng thái mới', type: 'select', options: [
+    { value: true, label: 'Hoạt động' }, { value: false, label: 'Đã khóa' }
+  ] },
+];
+const ROLE_FIELDS = [
+  { name: 'role', label: 'Vai trò mới', type: 'select', options: [
+    { value: 'User', label: 'User' }, { value: 'Admin', label: 'Admin' }
+  ] },
+];
+const PASSWORD_FIELDS = [
+  { name: 'newPassword', label: 'Mật khẩu mới', type: 'password', required: true, minLength: 12, maxLength: 128 },
 ];
 
-// Đồng bộ mọi tham số query (search/filter/page/sort) với URL để refresh giữ nguyên trạng thái.
-function useQueryState(allowed) {
-  const [params, setParams] = useSearchParams();
-  const query = useMemo(() => {
-    const out = {};
-    for (const key of allowed) {
-      const value = params.get(key);
-      if (value !== null && value !== '') out[key] = value;
-    }
-    return out;
-  }, [params, allowed]);
-  const setQuery = useCallback(patch => {
-    const next = new URLSearchParams(params);
-    if (patch.reset) {
-      for (const key of allowed) next.delete(key);
-      setParams(next, { replace: true });
-      return;
-    }
-    const changedKeys = Object.keys(patch).filter(key => key !== 'sort');
-    for (const [key, value] of Object.entries(patch)) {
-      if (key === 'sort') continue;
-      if (value === '' || value === undefined || value === null) next.delete(key);
-      else next.set(key, String(value));
-    }
-    // Đổi filter/search/sort/pageSize quay về trang 1.
-    if (changedKeys.some(key => key !== 'page')) next.delete('page');
-    setParams(next, { replace: true });
-  }, [params, setParams, allowed]);
-  return [query, setQuery];
-}
-
+// Chấp nhận cả dạng URL mới (sort=field|order) lẫn dạng rời (sortBy=&sortOrder=) để
+// mọi liên kết/refresh đều gửi đúng tham số sort cho backend.
 function apiParams(query) {
   const result = { page: query.page || '1', pageSize: query.pageSize || '10' };
-  if (query.search) result.search = query.search;
-  if (query.sort) {
-    const [sortBy, sortOrder] = query.sort.split('|');
-    if (sortBy && sortOrder) { result.sortBy = sortBy; result.sortOrder = sortOrder; }
-  }
+  if (query.search) result.search = query.search.trim();
+  if (query.sort) sortParams(query.sort, result);
+  else if (query.sortBy && query.sortOrder) { result.sortBy = query.sortBy; result.sortOrder = query.sortOrder; }
   for (const key of ['role', 'isActive', 'emailConfirmed', 'code']) {
     if (query[key]) result[key] = query[key];
   }
@@ -75,7 +70,7 @@ function staleOrAuthError(error, goLogin) {
   const code = error.response?.data?.code;
   if (status === 401 && goLogin) goLogin();
   if (status === 409 && code === 'stale_version') {
-    return `${apiError(error)} (stale_version). Vui lòng tải lại trước khi thao tác.`;
+    return `${apiError(error)} (stale_version). Vui lòng xem lại dữ liệu mới nhất trước khi thao tác tiếp theo.`;
   }
   return apiError(error);
 }
@@ -93,7 +88,26 @@ function useAdminRequest() {
   return { busy, error, setError, run };
 }
 
+// Gom thao tác phụ vào menu để mỗi dòng chỉ còn 3 nút; thao tác nguy hiểm vẫn có
+// màu riêng và đi qua hộp thoại xác nhận.
 function ActionRow({ item, onDetail, onEdit, onLock, onRole, onDelete, onResetPassword, busy }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef(null);
+  const menuId = useId();
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const outside = event => { if (!menuRef.current?.contains(event.target)) setMenuOpen(false); };
+    const escape = event => { if (event.key === 'Escape') setMenuOpen(false); };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [menuOpen]);
+
+  const act = callback => () => { setMenuOpen(false); callback(item); };
+
   return (
     <tr>
       <td>{item.displayName}</td>
@@ -101,153 +115,230 @@ function ActionRow({ item, onDetail, onEdit, onLock, onRole, onDelete, onResetPa
       <td><span className="dd-badge">{item.role ?? '—'}</span></td>
       <td>{item.isActive ? 'Hoạt động' : 'Đã khóa'}</td>
       <td>{item.emailConfirmed ? 'Đã xác nhận' : 'Chưa xác nhận'}</td>
-      <td>{new Date(item.createdAt).toLocaleDateString('vi-VN')}</td>
+      <td>{item.createdAt ? new Date(item.createdAt).toLocaleDateString('vi-VN') : '—'}</td>
       <td>
-        <div className="post-actions">
+        <div className="post-actions dd-row-actions">
           <button type="button" className="dd-btn dd-btn-ghost" disabled={busy} onClick={() => onDetail(item)}>Chi tiết</button>
-          <button type="button" className="dd-btn dd-btn-ghost" disabled={busy} onClick={() => onEdit(item)}>Sửa</button>
           <button type="button" className="dd-btn dd-btn-ghost" disabled={busy} onClick={() => onLock(item)}>
             {item.isActive ? 'Khóa' : 'Mở khóa'}
           </button>
-          <button type="button" className="dd-btn dd-btn-ghost" disabled={busy} onClick={() => onRole(item)}>Đổi vai trò</button>
+          <button type="button" className="dd-btn dd-btn-ghost dd-row-secondary" disabled={busy} onClick={() => onRole(item)}>Đổi vai trò</button>
           {onResetPassword && item.role === 'Admin' && (
-            <button type="button" className="dd-btn dd-btn-ghost" disabled={busy} onClick={() => onResetPassword(item)}>Đặt lại mật khẩu</button>
+            <button type="button" className="dd-btn dd-btn-ghost dd-row-secondary" disabled={busy} onClick={() => onResetPassword(item)}>Đặt lại mật khẩu</button>
           )}
-          <button type="button" className="dd-btn dd-btn-danger" disabled={busy} onClick={() => onDelete(item)}>Xóa mềm</button>
+          <button type="button" className="dd-btn dd-btn-danger dd-row-secondary" disabled={busy} onClick={() => onDelete(item)}>Xóa mềm</button>
+          <div className="dd-action-menu dd-row-overflow" ref={menuRef}>
+            <button type="button" className="dd-btn dd-btn-ghost" disabled={busy}
+              aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuId}
+              onClick={() => setMenuOpen(open => !open)}>Thao tác</button>
+            {menuOpen && <div id={menuId} role="menu" className="dd-action-menu-list">
+              <button type="button" role="menuitem" className="dd-btn dd-btn-ghost" onClick={act(onEdit)}>Sửa</button>
+              <button type="button" role="menuitem" className="dd-btn dd-btn-ghost" onClick={act(onRole)}>Đổi vai trò</button>
+              {onResetPassword && item.role === 'Admin' && (
+                <button type="button" role="menuitem" className="dd-btn dd-btn-ghost" onClick={act(onResetPassword)}>Đặt lại mật khẩu</button>
+              )}
+              <button type="button" role="menuitem" className="dd-btn dd-btn-danger" onClick={act(onDelete)}>Xóa mềm</button>
+            </div>}
+          </div>
         </div>
       </td>
     </tr>
   );
 }
 
-function EditDialog({ open, title, fields, value, onChange, onSubmit, onCancel, busy, error, children }) {
-  if (!open) return null;
+function DetailView({ item }) {
+  const rows = [
+    ['Tên', item.displayName],
+    ['Email', item.email],
+    ['Trạng thái', item.isActive ? 'Hoạt động' : 'Đã khóa'],
+    ['Vai trò', item.role ?? '—'],
+    ['Xác minh', item.emailConfirmed ? 'Đã xác nhận' : 'Chưa xác nhận'],
+    ['Ngày tạo', item.createdAt ? new Date(item.createdAt).toLocaleString('vi-VN') : '—'],
+    ['Năm sinh', item.birthYear ?? 'Chưa cập nhật'],
+    ['Điện thoại', item.phoneNumber || 'Chưa cập nhật'],
+    ['Địa chỉ', item.address || 'Chưa cập nhật'],
+  ];
   return (
-    <div className="dd-dialog-backdrop" role="presentation" onClick={event => { if (event.target === event.currentTarget && !busy) onCancel(); }}>
-      <div className="dd-dialog" role="dialog" aria-modal="true" aria-label={title}>
-        <h2>{title}</h2>
-        <form onSubmit={event => { event.preventDefault(); if (!busy) onSubmit(); }}>
-          {fields.map(field => (
-            <label key={field.name} className="dd-field">
-              <span>{field.label}</span>
-              {field.type === 'select' ? (
-                <select name={field.name} value={value[field.name] ?? ''} disabled={busy}
-                  onChange={event => onChange({ ...value, [field.name]: event.target.value })}>
-                  {field.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-              ) : (
-                <input name={field.name} type={field.type || 'text'} value={value[field.name] ?? ''}
-                  min={field.min} max={field.max} maxLength={field.maxLength} required={field.required} disabled={busy}
-                  onChange={event => onChange({ ...value, [field.name]: event.target.value })} />
-              )}
-            </label>
-          ))}
-          {children}
-          {error && <p role="alert" className="api-error">{error}</p>}
-          <div className="dd-dialog-actions">
-            <button type="button" className="dd-btn dd-btn-ghost" disabled={busy} onClick={onCancel}>Hủy</button>
-            <button type="submit" className="dd-btn" disabled={busy}>{busy ? 'Đang xử lý…' : 'Lưu thay đổi'}</button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <dl className="dd-detail-list">
+      {rows.map(([label, value]) => (
+        <div key={label} className="dd-detail-row"><dt>{label}</dt><dd>{value}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
+function EditDialog({ open, title, description, fields, value, onChange, onSubmit, onCancel, busy, error, readOnly = false, children }) {
+  return (
+    <Dialog open={open} title={title} description={description} onClose={onCancel}
+      busy={busy} readOnly={readOnly} initialFocus={readOnly ? 'dialog' : 'first'}
+      footer={<div className="dd-dialog-actions">
+        <button type="button" className="dd-btn dd-btn-ghost" disabled={busy} onClick={onCancel}>
+          {readOnly ? 'Đóng' : 'Hủy'}
+        </button>
+        {!readOnly && <button type="submit" form="dd-edit-form" className="dd-btn" disabled={busy}>{busy ? 'Đang xử lý…' : 'Lưu thay đổi'}</button>}
+      </div>}
+    >
+      <form id="dd-edit-form" onSubmit={event => { event.preventDefault(); if (!busy) onSubmit(); }}>
+        {fields.map(field => (
+          <label key={field.name} className="dd-field">
+            <span>{field.label}</span>
+            {field.type === 'select' ? (
+              <select name={field.name} value={value[field.name] ?? ''} disabled={busy}
+                onChange={event => onChange({ ...value, [field.name]: event.target.value })}>
+                {field.options.map(option => (
+                  <option key={String(option.value)} value={String(option.value)}>{option.label}</option>
+                ))}
+              </select>
+            ) : (
+              <input name={field.name} type={field.type || 'text'} value={value[field.name] ?? ''}
+                min={field.min} max={field.max} minLength={field.minLength} maxLength={field.maxLength}
+                required={field.required} disabled={busy}
+                onChange={event => onChange({ ...value, [field.name]: event.target.value })} />
+            )}
+          </label>
+        ))}
+        {children}
+        {error && <p role="alert" className="api-error">{error}</p>}
+      </form>
+    </Dialog>
   );
 }
 
 // Trang dùng chung cho /admin/users (toàn hệ thống) và /admin/admins (cố định role Admin).
 export default function AdminUsersPage({ onlyAdmin = false }) {
-  const [query, setQuery] = useQueryState(onlyAdmin ? ADMIN_ALLOWED : USER_ALLOWED);
-  const [data, setData] = useState(null);
+  // requestState phân biệt rõ loading / error / empty / success kể cả khi 503 ở lần đầu.
+  const [items, setItems] = useState(null);
+  const [totalItems, setTotalItems] = useState(0);
+  const [requestState, setRequestState] = useState({ key: '', status: 'idle' });
   const [listError, setListError] = useState('');
   const [dialog, setDialog] = useState(null);
   const [form, setForm] = useState({});
   const [confirm, setConfirm] = useState(null);
   const [confirmForm, setConfirmForm] = useState({});
   const [notice, setNotice] = useState('');
+  const [detailError, setDetailError] = useState('');
+  const [detailRetry, setDetailRetry] = useState(null);
   const [requestEpoch, setRequestEpoch] = useState(0);
-  const { busy, error, setError, run } = useAdminRequest();
+  const { busy, error: actionError, setError, run } = useAdminRequest();
 
-  const requestKey = JSON.stringify(apiParams(query));
-  const [noticeKey, setNoticeKey] = useState(requestKey);
-  const [debouncedKey, setDebouncedKey] = useState(requestKey);
+  const clearNotice = useCallback(() => setNotice(''), []);
+  const [query, setQuery] = useListQuery(onlyAdmin ? ADMIN_ALLOWED : USER_ALLOWED, clearNotice);
+  // Chỉ debounce khi search đang gõ; đổi sort/filter/page áp dụng ngay.
+  const [debouncedSearch, setDebouncedSearch] = useState(apiParams(query).search ?? '');
+  const baseParams = apiParams({ ...query, search: debouncedSearch });
+  const requestKey = JSON.stringify(baseParams);
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedKey(requestKey), 300);
+    if ((query.search ?? '').trim() === debouncedSearch) return undefined;
+    const timer = setTimeout(() => setDebouncedSearch((query.search ?? '').trim()), 300);
     return () => clearTimeout(timer);
-  }, [requestKey]);
+  }, [query.search, debouncedSearch]);
 
-  // Hủy request cũ khi query đổi (AbortController); loading = chưa có dữ liệu cho request hiện tại.
+  // Loading/error/empty/success tách bạch: 503 lần đầu phải hiện lỗi + Thử lại,
+  // không bị kẹt ở "Đang tải dữ liệu…" do !data.
   useEffect(() => {
     const controller = new AbortController();
-    (onlyAdmin ? adminApi.admins : adminApi.users)(JSON.parse(debouncedKey), { signal: controller.signal })
+    (onlyAdmin ? adminApi.admins : adminApi.users)(JSON.parse(requestKey), { signal: controller.signal })
       .then(result => {
         if (controller.signal.aborted) return;
-        setData(result);
+        setItems(result.items);
+        setTotalItems(result.totalItems);
         setListError('');
+        setRequestState({ key: requestKey, status: 'success' });
         if (result.totalPages > 0 && result.page > result.totalPages) setQuery({ page: String(result.totalPages) });
       })
-      .catch(err => { if (!controller.signal.aborted) setListError(staleOrAuthError(err, null)); });
+      .catch(err => { if (!controller.signal.aborted) { setListError(staleOrAuthError(err, null)); setRequestState({ key: requestKey, status: 'error' }); } });
     return () => controller.abort();
-  }, [onlyAdmin, debouncedKey, requestEpoch, setQuery]);
+  }, [onlyAdmin, requestKey, requestEpoch, setQuery]);
 
-  const refresh = () => { setNotice(''); setListError(''); setRequestEpoch(epoch => epoch + 1); };
+  const refresh = () => { setListError(''); setRequestState({ key: requestKey, status: 'pending' }); setRequestEpoch(epoch => epoch + 1); };
 
-  // Thao tác bất đồng bộ: luôn đọc lại dòng mới nhất theo id để lấy Version thực tế.
-  const latestItem = async id => {
-    const detail = await adminApi.user(id);
-    return { ...detail };
+  // FE-01: dùng Version của dữ liệu đã xác nhận trên dòng/chi tiết, không gọi
+  // latestItem ngay trước DELETE (gây optimistic concurrency giả tạo) và không retry.
+  const submitConfirm = async () => {
+    const { target, kind } = confirm;
+    const ok = await run(async () => {
+      if (kind === 'delete') await adminApi.deleteUser(target.id, target.version);
+      else if (kind === 'active') await adminApi.setActive(target.id, { isActive: !target.isActive, version: target.version });
+      else if (kind === 'role') await adminApi.setRole(target.id, { role: confirmForm.role, version: target.version });
+    });
+    if (ok !== null) { setConfirm(null); setNotice('Thao tác đã được thực hiện.'); refresh(); }
   };
 
   const submitDialog = async () => {
-    const action = async () => {
-      const target = dialog.target;
-      if (dialog.kind === 'detail') { setDialog(null); return; }
+    const target = dialog?.target;
+    const ok = await run(async () => {
       if (dialog.kind === 'edit') {
         await adminApi.updateUser(target.id, {
-          displayName: form.displayName, birthYear: form.birthYear ? Number(form.birthYear) : null,
+          displayName: form.displayName, birthYear: form.birthYear === '' || form.birthYear === undefined ? null : Number(form.birthYear),
           address: form.address || null, phoneNumber: form.phoneNumber || null,
-          version: Number(target.version)
+          version: Number(target.version),
         });
       } else if (dialog.kind === 'create') {
-        await adminApi.createAdmin({ displayName: form.displayName, email: form.email, password: form.password });
+        await adminApi.createAdmin({ displayName: form.displayName.trim(), email: form.email.trim(), password: form.password });
       } else if (dialog.kind === 'active') {
-        await adminApi.setActive(target.id, { isActive: form.isActive, version: Number(target.version) });
+        // FE-06: select trả chuỗi, chuyển sang boolean thật trước khi serialize JSON.
+        await adminApi.setActive(target.id, { isActive: parseBoolean(form.isActive), version: Number(target.version) });
       } else if (dialog.kind === 'role') {
         await adminApi.setRole(target.id, { role: form.role, version: Number(target.version) });
       } else if (dialog.kind === 'password') {
-        await adminApi.resetAdminPassword(target.id, { newPassword: form.newPassword, version: Number(target.version) });
+        const response = await adminApi.resetAdminPassword(target.id, { newPassword: form.newPassword, version: Number(target.version) });
+        const warning = response?.data?.warning;
+        if (warning === 'password_changed_mail_unavailable') {
+          setDialog(null); refresh();
+          setNotice('Đã đổi mật khẩu và thu hồi phiên, nhưng không gửi được email thông báo. Vui lòng báo cho người dùng qua kênh khác.');
+          return false;
+        }
       }
-      setDialog(null); refresh(); setNoticeKey(requestKey); setNotice('Thao tác đã được thực hiện.');
-    };
-    await run(action);
+      return true;
+    });
+    if (ok === true) { setDialog(null); setNotice('Thao tác đã được thực hiện.'); refresh(); }
   };
 
   const openFor = async (kind, item) => {
     setError('');
-    try {
-      const current = kind === 'create' ? null : await latestItem(item.id);
-      setDialog({ kind, target: current });
+    setDetailError('');
+    if (kind === 'create') {
+      setForm({ displayName: '', email: '', password: '' });
+      setDialog({ kind, target: null });
+      return;
+    }
+    const fetchDetail = () => adminApi.user(item.id).then(current => {
+      setDetailError('');
+      setDialog({ kind, target: { ...current } });
       if (kind === 'edit') setForm({
-        displayName: current.displayName, birthYear: current.birthYear ?? '',
-        address: current.address ?? '', phoneNumber: current.phoneNumber ?? ''
+        displayName: current.displayName ?? '', birthYear: current.birthYear ?? '',
+        address: current.address ?? '', phoneNumber: current.phoneNumber ?? '',
       });
       else if (kind === 'active') setForm({ isActive: !current.isActive });
       else if (kind === 'role') setForm({ role: current.role === 'Admin' ? 'User' : 'Admin' });
-      else if (kind === 'create') setForm({ displayName: '', email: '', password: '' });
       else if (kind === 'password') setForm({ newPassword: '' });
-    } catch (err) { setError(staleOrAuthError(err)); }
-  };
-
-  const submitConfirm = async () => {
-    const { target, kind } = confirm;
-    await run(async () => {
-      const current = await latestItem(target.id);
-      if (kind === 'delete') await adminApi.deleteUser(current.id, current.version);
-      else if (kind === 'active') await adminApi.setActive(current.id, { isActive: !current.isActive, version: current.version });
-      else if (kind === 'role') await adminApi.setRole(current.id, { role: confirmForm.role, version: current.version });
-      setConfirm(null); refresh(); setNoticeKey(requestKey); setNotice('Thao tác đã được thực hiện.');
+    }).catch(err => {
+      // FE-09: báo lỗi ở trang, không lưu error vào dialog chưa render; cho phép Thử lại.
+      setDetailError(staleOrAuthError(err, null));
+      setDetailRetry(() => () => openFor(kind, item));
     });
+    await fetchDetail();
   };
 
+  // FE-07/FE-09: chọn hành động theo dialog kind một lần duy nhất.
+  const dialogFields = dialog?.kind === 'edit' ? EDIT_FIELDS
+    : dialog?.kind === 'create' ? CREATE_FIELDS
+    : dialog?.kind === 'active' ? ACTIVE_FIELDS
+    : dialog?.kind === 'role' ? ROLE_FIELDS
+    : dialog?.kind === 'password' ? PASSWORD_FIELDS : [];
+
+  const dialogTitle = dialog?.kind === 'detail' ? `Chi tiết ${dialog?.target?.displayName}`
+    : dialog?.kind === 'edit' ? `Chỉnh sửa ${dialog?.target?.displayName}`
+    : dialog?.kind === 'create' ? 'Thêm Admin mới'
+    : dialog?.kind === 'active' ? `${dialog?.target?.isActive ? 'Khóa' : 'Mở khóa'} ${dialog?.target?.displayName}`
+    : dialog?.kind === 'role' ? `Đổi vai trò ${dialog?.target?.displayName}`
+    : dialog?.kind === 'password' ? `Đặt lại mật khẩu ${dialog?.target?.displayName ?? ''}` : '';
+
+  const dialogDescription = dialog?.kind === 'active'
+    ? (dialog?.target?.isActive
+      ? 'Khóa tài khoản sẽ thu hồi mọi phiên và token xác minh; mở khóa sau đó không khôi phục phiên cũ.'
+      : 'Mở khóa cho phép đăng nhập lại; phiên cũ đã thu hồi không được phục hồi.')
+    : dialog?.kind === 'role' ? 'Đổi vai trò sẽ thu hồi mọi phiên đăng nhập của tài khoản này ngay lập tức.' : undefined;
 
   return (
     <section className="dd-panel" aria-label={onlyAdmin ? 'Quản trị Admin' : 'Quản trị người dùng'}>
@@ -255,11 +346,16 @@ export default function AdminUsersPage({ onlyAdmin = false }) {
         <h1>{onlyAdmin ? 'Quản trị Admin' : 'Quản lý người dùng'}</h1>
         {onlyAdmin && <button type="button" className="dd-btn" disabled={busy} onClick={() => openFor('create')}>Thêm Admin</button>}
       </div>
-      {notice && noticeKey === requestKey && <p role="status" className="dd-state">{notice}</p>}
+      {notice && <p role="status" className="dd-state">{notice}</p>}
+      {detailError && <div role="alert" className="dd-state dd-state-error">
+        <p>{detailError}</p>
+        {detailRetry && <button type="button" className="dd-btn dd-btn-ghost" onClick={() => detailRetry()}>Thử lại</button>}
+      </div>}
       <ListToolbar query={query} onChange={setQuery}
         filters={onlyAdmin ? ADMIN_FILTERS : USER_FILTERS}
         sorts={USER_SORTS} />
-      <AsyncState loading={!data || (debouncedKey !== requestKey && !listError)} error={listError} empty={data?.totalItems === 0} onRetry={refresh}>
+      <AsyncState loading={!listError && (!items || (requestState.key === requestKey && requestState.status === 'pending'))}
+        error={listError} empty={totalItems === 0} onRetry={refresh}>
         <div className="dd-table-wrap">
           <table className="dd-table">
             <thead><tr>
@@ -267,7 +363,7 @@ export default function AdminUsersPage({ onlyAdmin = false }) {
               <th>Xác minh</th><th>Ngày tạo</th><th>Thao tác</th>
             </tr></thead>
             <tbody>
-              {data?.items.map(item => (
+              {items?.map(item => (
                 <ActionRow key={item.id} item={item} busy={busy}
                   onDetail={row => openFor('detail', row)} onEdit={row => openFor('edit', row)}
                   onLock={row => openFor('active', row)} onRole={row => openFor('role', row)}
@@ -277,80 +373,41 @@ export default function AdminUsersPage({ onlyAdmin = false }) {
             </tbody>
           </table>
         </div>
-        <Pagination page={data?.page} pageSize={data?.pageSize} totalItems={data?.totalItems}
-          totalPages={data?.totalPages} onPage={page => setQuery({ page: String(page) })} />
+        <Pagination page={Number(baseParams.page)} pageSize={Number(baseParams.pageSize)} totalItems={totalItems}
+          totalPages={Math.max(1, Math.ceil(totalItems / Number(baseParams.pageSize)))} onPage={page => setQuery({ page: String(page) })} />
       </AsyncState>
 
-      <EditDialog key={dialog?.kind ?? "none"} open={Boolean(dialog) && ['edit', 'create', 'active', 'role', 'password', 'detail'].includes(dialog?.kind)}
-        title={dialog?.kind === 'detail' ? `Chi tiết ${dialog?.target?.displayName}`
-          : dialog?.kind === 'edit' ? `Chỉnh sửa ${dialog?.target?.displayName}`
-          : dialog?.kind === 'create' ? 'Thêm Admin mới'
-          : dialog?.kind === 'active' ? `${dialog?.target?.isActive ? 'Khóa' : 'Mở khóa'} ${dialog?.target?.displayName}`
-          : dialog?.kind === 'role' ? `Đổi vai trò ${dialog?.target?.displayName}`
-          : `Đặt lại mật khẩu ${dialog?.target?.displayName ?? ''}`}
-        fields={dialog?.kind === 'edit' ? [
-          { name: 'displayName', label: 'Tên hiển thị', required: true, minLength: 2, maxLength: 80 },
-          { name: 'birthYear', label: 'Năm sinh', type: 'number', min: 1900, max: 2100 },
-          { name: 'address', label: 'Địa chỉ', maxLength: 255 },
-          { name: 'phoneNumber', label: 'Số điện thoại', maxLength: 20 },
-        ] : dialog?.kind === 'create' ? [
-          { name: 'displayName', label: 'Tên hiển thị', required: true, minLength: 2, maxLength: 80 },
-          { name: 'email', label: 'Email', type: 'email', required: true, maxLength: 254 },
-          { name: 'password', label: 'Mật khẩu', type: 'password', required: true, min: 12, maxLength: 128 },
-        ] : dialog?.kind === 'active' ? [
-          { name: 'isActive', label: 'Trạng thái mới', type: 'select', options: [
-            { value: true, label: 'Hoạt động' }, { value: false, label: 'Đã khóa' }
-          ] }
-        ] : dialog?.kind === 'role' ? [
-          { name: 'role', label: 'Vai trò mới', type: 'select', options: [
-            { value: 'User', label: 'User' }, { value: 'Admin', label: 'Admin' }
-          ] }
-        ] : dialog?.kind === 'password' ? [
-          { name: 'newPassword', label: 'Mật khẩu mới', type: 'password', required: true, min: 12, maxLength: 128 }
-        ] : []}
-        value={form} onChange={setForm} onSubmit={submitDialog}
-        onCancel={() => { setDialog(null); setError(''); }} busy={busy} error={error}>
-        {dialog?.kind === 'active' && (
-          <p className="dd-dialog-hint">
-            {dialog?.target?.isActive
-              ? 'Khóa tài khoản sẽ thu hồi mọi phiên và token xác minh; mở khóa sau đó không khôi phục phiên cũ.'
-              : 'Mở khóa cho phép đăng nhập lại; phiên cũ đã thu hồi không được phục hồi.'}
-          </p>
-        )}
-        {dialog?.kind === 'role' && (
-          <p className="dd-dialog-hint">Đổi vai trò sẽ thu hồi mọi phiên đăng nhập của tài khoản này ngay lập tức.</p>
-        )}
+      <EditDialog key={dialog?.kind ?? 'none'} open={Boolean(dialog)}
+        title={dialogTitle} description={dialogDescription}
+        fields={dialogFields} value={form} onChange={setForm} onSubmit={submitDialog}
+        onCancel={() => { setDialog(null); setError(''); }} busy={busy} error={actionError}
+        readOnly={dialog?.kind === 'detail'}>
+        {dialog?.kind === 'detail' && <DetailView item={dialog.target} />}
       </EditDialog>
 
-      {confirm && <div className="dd-dialog-backdrop" role="presentation" onClick={event => { if (event.target === event.currentTarget && !busy) { setConfirm(null); setError(''); } }}>
-        <div className="dd-dialog" role="dialog" aria-modal="true" aria-label="Xác nhận thao tác quản trị">
-          <h2>{confirm.kind === 'delete' ? `Xóa mềm ${confirm.target?.displayName}?`
-            : confirm.kind === 'active' ? `${confirm.target?.isActive ? 'Khóa' : 'Mở khóa'} ${confirm.target?.displayName}?`
-            : `Đổi vai trò ${confirm.target?.displayName}?`}</h2>
-          <p>{confirm.kind === 'delete'
-            ? 'Tài khoản sẽ bị khóa, mọi phiên và token xác minh bị thu hồi, không đăng nhập lại được. Bài viết và lịch sử vẫn giữ nguyên.'
-            : confirm.kind === 'active'
-              ? (confirm.target?.isActive ? 'Tài khoản sẽ bị khóa, mọi phiên và token xác minh bị thu hồi. Mở khóa sau đó không khôi phục phiên cũ.'
-                : 'Tài khoản sẽ mở khóa để đăng nhập lại; mọi phiên cũ không được phục hồi.')
-              : 'Vai trò thay đổi sẽ thu hồi mọi phiên của tài khoản này ngay lập tức.'}</p>
-          {confirm.kind === 'role' && (
-            <label className="dd-field">
-              <span>Vai trò mới</span>
-              <select value={confirmForm.role ?? ''} disabled={busy}
-                onChange={event => setConfirmForm({ role: event.target.value })}>
-                <option value="User">User</option><option value="Admin">Admin</option>
-              </select>
-            </label>
-          )}
-          {error && <p role="alert" className="api-error">{error}</p>}
-          <div className="dd-dialog-actions">
-            <button type="button" className="dd-btn dd-btn-ghost" disabled={busy} onClick={() => { setConfirm(null); setError(''); }}>Hủy</button>
-            <button type="button" className="dd-btn dd-btn-danger" disabled={busy} onClick={submitConfirm}>
-              {busy ? 'Đang xử lý…' : 'Xác nhận'}
-            </button>
-          </div>
-        </div>
-      </div>}
+      <ConfirmDialog open={Boolean(confirm)} busy={busy}
+        title={confirm?.kind === 'delete' ? `Xóa mềm ${confirm?.target?.displayName}?`
+          : confirm?.kind === 'active' ? `${confirm?.target?.isActive ? 'Khóa' : 'Mở khóa'} ${confirm?.target?.displayName}?`
+          : `Đổi vai trò ${confirm?.target?.displayName}?`}
+        message={confirm?.kind === 'delete'
+          ? 'Tài khoản sẽ bị khóa, mọi phiên và token xác minh bị thu hồi, không đăng nhập lại được. Bài viết và lịch sử vẫn giữ nguyên.'
+          : confirm?.kind === 'active'
+            ? (confirm?.target?.isActive ? 'Tài khoản sẽ bị khóa, mọi phiên và token xác minh bị thu hồi. Mở khóa sau đó không khôi phục phiên cũ.'
+              : 'Tài khoản sẽ mở khóa để đăng nhập lại; mọi phiên cũ không được phục hồi.')
+            : 'Vai trò thay đổi sẽ thu hồi mọi phiên của tài khoản này ngay lập tức.'}
+        onConfirm={submitConfirm}
+        onCancel={() => { setConfirm(null); setError(''); }}>
+        {confirm?.kind === 'role' && (
+          <label className="dd-field">
+            <span>Vai trò mới</span>
+            <select value={confirmForm.role ?? ''} disabled={busy}
+              onChange={event => setConfirmForm({ role: event.target.value })}>
+              <option value="User">User</option><option value="Admin">Admin</option>
+            </select>
+          </label>
+        )}
+        {actionError && <p role="alert" className="api-error">{actionError}</p>}
+      </ConfirmDialog>
     </section>
   );
 }

@@ -8,18 +8,37 @@ import { authApi } from '../api/auth';
 export default function AuthPage({ mode }) {
   const registering = mode === 'register';
   const admin = mode === 'admin';
-  const { login, adminLogin, register, status, isAuthenticated, error: sessionError, refresh } = useAuth();
+  const { login, adminLogin, register, status, isAuthenticated, error: sessionError, backgroundError, refresh } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const googleRouteMessage = location.state?.googleMessage || '';
   const from = location.state?.from;
-  const destination = typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') && !from.includes('\\') && !/^\/(login|register|admin\/login)([/?#]|$)/.test(from) ? from : '/account';
+  // Chỉ giữ path nội bộ sạch (không kèm query như ?setup=1), nhưng vẫn bảo toàn returnUrl
+  // có query hợp lệ từ guard (ví dụ /blog/new?from=... hay /admin/users?tab=all).
+  const fromPath = typeof from === 'string' ? from.split(/[?#]/)[0] : '';
+  const destination = typeof from === 'string' && from.startsWith('/') && !from.startsWith('//')
+    && !from.includes('\\') && fromPath.startsWith('/') && !fromPath.startsWith('//')
+    && !/^\/(login|register|admin\/login)([/?#]|$)/.test(fromPath)
+    && !from.includes('setup=1') ? from : '/account';
   const [form, setForm] = useState({ email: '', displayName: '', password: '', confirmation: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pendingEmail, setPendingEmail] = useState('');
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [resendMessage, setResendMessage] = useState('');
+  const [resendMessageKey, setResendMessageKey] = useState(0);
   const [googleEnabled, setGoogleEnabled] = useState(null);
-  const [googleMessage, setGoogleMessage] = useState('');
+  // Thông báo lỗi Google hoàn toàn suy từ route state do callback chuyển hướng tới;
+  // không đồng bộ state trong effect để tránh render cascade và giữ lại thông báo cũ.
+  const googleMessage = googleRouteMessage;
+
+  // FE-08: cooldown 60s sau gửi thành công/429 để tránh spam request.
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = setTimeout(() => setResendCooldown(value => value - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   useEffect(() => {
     if (registering || pendingEmail) return;
@@ -30,7 +49,6 @@ export default function AuthPage({ mode }) {
   }, [registering, pendingEmail]);
 
   function startGoogle() {
-    setGoogleMessage('');
     const destinationParam = destination !== '/account' ? `&returnUrl=${encodeURIComponent(destination)}` : '';
     window.location.assign(authApi.googleStartUrl(admin ? 'admin' : 'site') + destinationParam);
   }
@@ -44,49 +62,68 @@ export default function AuthPage({ mode }) {
       setError('Mật khẩu nhập lại không khớp.');
       return;
     }
+    const email = form.email.trim();
     setBusy(true);
     try {
       if (registering) {
-        await register({ email: form.email.trim(), displayName: form.displayName.trim(), password: form.password });
-        setPendingEmail(form.email.trim());
+        await register({ email, displayName: form.displayName.trim(), password: form.password });
+        setPendingEmail(email);
         return; // P2: 202, chưa cấp phiên; giữ lại email để gửi lại thư.
       }
-      await (admin ? adminLogin : login)({ email: form.email.trim(), password: form.password });
+      await (admin ? adminLogin : login)({ email, password: form.password });
       navigate(destination, { replace: true });
     } catch (err) {
+      // Chỉ khi mật khẩu đúng nhưng email chưa xác nhận (403 email_unconfirmed)
+      // mới mở luồng gửi lại thư; mọi lỗi khác giữ thông báo chung D19.
+      if (err.response?.status === 403 && err.response?.data?.code === 'email_unconfirmed') {
+        setUnconfirmedEmail(email);
+        return;
+      }
       setError(apiError(err));
     } finally { setBusy(false); }
   }
 
   async function resend() {
-    if (!pendingEmail || busy) return;
+    const email = pendingEmail || unconfirmedEmail;
+    if (!email || busy || resendCooldown > 0) return;
     setBusy(true); setError(''); setResendMessage('');
     try {
-      await authApi.resendVerification(pendingEmail);
+      await authApi.resendVerification(email);
       setResendMessage('Đã gửi lại email xác minh.');
-    } catch (err) { setError(apiError(err)); }
-    finally { setBusy(false); }
+      setResendCooldown(60);
+      setResendMessageKey(key => key + 1);
+    } catch (err) {
+      setError(apiError(err));
+      // 429 ở đây đã được backend tính theo cooldown 60s; không nhân thêm UI cooldown
+      // để fixture có thể mô phỏng hết hạn rồi bấm lại ngay (xem R1-04).
+      if (err.response?.status === 429) setResendCooldown(0);
+    } finally { setBusy(false); }
   }
 
   const change = event => setForm(previous => ({ ...previous, [event.target.name]: event.target.value }));
-  if (isAuthenticated && !registering) return <Navigate to={destination} replace />;
+  // Không tin cache localStorage khi quyết định redirect: /login phải chờ /auth/me xác nhận
+  // trạng thái mới nhất từ server (ví dụ sau khi đặt mật khẩu lần đầu thì hasPassword đã đổi).
+  if (status !== 'loading' && isAuthenticated && !registering) return <Navigate to={destination} replace />;
   return (
     <main className="main-content"><div className="container">
       <section className="auth-card">
         <h1>{registering ? 'Tạo tài khoản' : admin ? 'Đăng nhập quản trị' : 'Đăng nhập'}</h1>
-        {pendingEmail ? <>
-          <p>Kiểm tra hộp thư <strong>{pendingEmail}</strong> để xác minh email trước khi đăng nhập.</p>
+        {pendingEmail || unconfirmedEmail ? <>
+          <p>Kiểm tra hộp thư <strong>{pendingEmail || unconfirmedEmail}</strong> để xác minh email trước khi đăng nhập.</p>
           <div className="post-actions">
-            <button type="button" disabled={busy} onClick={resend}>{busy ? 'Đang gửi…' : 'Gửi lại thư xác minh'}</button>
-            <Link to="/login">Đi tới đăng nhập</Link>
+            <button type="button" disabled={busy || resendCooldown > 0} onClick={resend}>
+              {busy ? 'Đang gửi…' : resendCooldown > 0 ? `Gửi lại sau ${resendCooldown}s` : 'Gửi lại thư xác minh'}
+            </button>
+            {pendingEmail && <Link to="/login">Đi tới đăng nhập</Link>}
+            {unconfirmedEmail && <button type="button" className="dd-btn dd-btn-ghost" disabled={busy} onClick={() => { setUnconfirmedEmail(''); setError(''); setResendMessage(''); }}>Quay lại đăng nhập</button>}
           </div>
-          {resendMessage && <p role="status">{resendMessage}</p>}
+          {resendMessage && <p key={resendMessageKey} role="status">{resendMessage}</p>}
           {error && <p role="alert" className="api-error">{error}</p>}
         </> : <>
           <p>{registering ? 'Đăng ký để viết và quản lý bài viết của bạn.' : admin ? 'Chỉ dành cho quản trị viên đã xác minh email.' : 'Chào mừng bạn trở lại Nhật Ký Lập Trình.'}</p>
-          <ApiStatus loading={status === 'loading'} error={sessionError} retry={refresh} />
+          {(sessionError || backgroundError) && <ApiStatus loading={false} error={sessionError || backgroundError} retry={() => refresh(false)} />}
           <form onSubmit={submit} className="post-editor auth-form">
-            <fieldset disabled={busy || status === 'loading' || status === 'error'}>
+            <fieldset disabled={busy || status === 'error'}>
               <label htmlFor="email">Email</label>
               <input id="email" name="email" type="email" autoComplete="email" required maxLength={254} value={form.email} onChange={change} />
               {registering && <>
@@ -115,6 +152,7 @@ export default function AuthPage({ mode }) {
                   <span className="dd-google-status">Không lưu access token của Google trên trình duyệt.</span>
                 </div>}
             {googleMessage && <p role="alert" className="api-error">{googleMessage}</p>}
+          {location.state?.googleNotice && <p role="status" className="dd-state">{location.state.googleNotice}</p>}
           </div>}
           <p>{registering ? 'Đã có tài khoản? ' : 'Chưa có tài khoản? '}
             <Link to={registering ? '/login' : '/register'} state={{ from: destination }}>{registering ? 'Đăng nhập' : 'Đăng ký'}</Link>

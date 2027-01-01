@@ -58,7 +58,8 @@ Default export từ `src/auth/RequireAuth.jsx`:
 ```
 
 - `loading` / `error`: hiện trạng thái, có nút thử lại.
-- Chưa đăng nhập: `<Navigate to="/login" state={{ from: pathname + search }} />`.
+- Chưa đăng nhập: route member → `<Navigate to="/login" state={{ from: pathname + search }} />`;
+  route admin → `<Navigate to="/admin/login" state={{ from: pathname + search }} />`. Không lặp redirect.
 - `admin` và role không phải Admin: hiện 403 tại chỗ, không lặp redirect.
 - Chỉ chấp nhận `returnUrl` nội bộ (bắt đầu bằng `/`, không `//`, không `\`, không quay lại login/register).
 
