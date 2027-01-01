@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { adminApi } from '../api/admin';
 import { apiError } from '../api/client';
 import { AsyncState, ListToolbar, Pagination } from '../shared';
+import { sortParams, useListQuery } from '../shared/listQuery';
 
 const ROLE_ALLOWED = ['search', 'code', 'sort', 'page', 'pageSize'];
 const ROLE_SORTS = [
@@ -19,40 +20,14 @@ function toApiParams(query) {
   const request = { page: query.page || '1', pageSize: query.pageSize || '10' };
   if (query.search) request.search = query.search.trim();
   if (query.code) request.code = query.code;
-  if (query.sort) {
-    const [sortBy, sortOrder] = query.sort.split('|');
-    if (sortBy && sortOrder) { request.sortBy = sortBy; request.sortOrder = sortOrder; }
-  }
-  return request;
+  return sortParams(query.sort, request);
 }
 
 export default function AdminRolesPage() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const clearError = useCallback(() => setError(''), []);
-  const [params, setParams] = useSearchParams();
-  const query = {};
-  for (const key of ROLE_ALLOWED) {
-    const value = params.get(key);
-    if (value) query[key] = value;
-  }
-  const setQuery = useCallback(patch => {
-    clearError();
-    const next = new URLSearchParams(params);
-    if (patch.reset) {
-      for (const key of ROLE_ALLOWED) next.delete(key);
-      setParams(next, { replace: true });
-      return;
-    }
-    for (const [key, value] of Object.entries(patch)) {
-      if (key === 'sort') continue;
-      if (!value) next.delete(key);
-      else next.set(key, typeof value === 'string' && key === 'search' ? value.trim() : String(value));
-    }
-    if (Object.keys(patch).some(key => key !== 'page')) next.delete('page');
-    setParams(next, { replace: true });
-  }, [params, setParams, clearError]);
-
+  const [query, setQuery] = useListQuery(ROLE_ALLOWED, clearError);
   const [epoch, setEpoch] = useState(0);
   const requestKey = JSON.stringify(toApiParams(query));
 
