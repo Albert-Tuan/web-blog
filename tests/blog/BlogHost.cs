@@ -60,7 +60,8 @@ public sealed class TestWriteFaultHook : IBlogWriteFaultHook
 /// </summary>
 public sealed class BlogHost : WebApplicationFactory<Program>
 {
-    public static readonly DateTime DefaultUtc = new(2026, 12, 30, 0, 0, 0, DateTimeKind.Utc);
+    // Mốc cố định phải sau mọi mốc Premium trong fixture (2027-01-20) để cookie test không hết hạn.
+    public static readonly DateTime DefaultUtc = new(2027, 2, 1, 0, 0, 0, DateTimeKind.Utc);
     public const string TestPassword = "Blog test passphrase 2026!";
 
     private readonly string database = Path.Combine(Path.GetTempPath(), $"blog-tests-{Guid.NewGuid():N}.db");

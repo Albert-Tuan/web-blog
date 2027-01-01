@@ -1157,12 +1157,21 @@ a:hover {
 .dd-layout-admin .navbar { background: var(--dd-primary); }
 
 /* UI-01: desktop >=1024px gom nhóm quản trị thành một dòng gọn */
+/* Menu ghép ba manifest (TV1/TV2/TV3): cho phép xuống dòng trên desktop hẹp để không tràn ngang.
+   Ở màn hình rộng (>=1280px) vẫn giữ đúng một hàng như hợp đồng UI-01. */
 @media (min-width: 1024px) {
   .header-content { flex-wrap: wrap; }
   .navbar .container { max-width: var(--dd-content-max); }
-  .nav-list { gap: 2px; flex-wrap: nowrap; justify-content: center; }
+  .nav-list { gap: 2px; flex-wrap: wrap; justify-content: center; }
   .nav-list a { padding: var(--dd-space-1) 6px; white-space: nowrap; font-size: .72rem; letter-spacing: .02em; }
   .nav-divider { display: block; width: 1px; height: 22px; background: rgba(255,255,255,.4); margin: 0 4px; flex: 0 0 1px; }
+}
+/* Manifest của cả ba module có 22 mục: thu gọn nhãn desktop để vẫn nằm gọn một hàng
+   trong bề rộng --dd-content-max (1160px), giữ nguyên UI-01 và không tràn ngang. */
+@media (min-width: 1024px) {
+  .dd-layout .container { max-width: 1280px; }
+  .nav-list a { letter-spacing: 0; padding: 2px 2px; font-size: .625rem; }
+  .nav-list .nav-admin-item a::before { content: ''; }
 }
 
 /* Responsive <=768px: toolbar thu gọn, dialog/bảng vừa màn hình */

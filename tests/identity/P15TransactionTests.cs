@@ -109,7 +109,7 @@ public sealed class P15TransactionTests
             db.Posts.Add(new WebBlog.Api.Models.Post
             {
                 AuthorId = target, Author = "Thành viên", Title = "Bài cũ", Excerpt = "e", Content = "c",
-                PublishedAt = fx.Time.UtcNow, Tags = ["x"]
+                PublishedAt = fx.Time.UtcNow, Status = "Published"
             });
             await db.SaveChangesAsync();
         }

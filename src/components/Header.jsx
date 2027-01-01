@@ -107,7 +107,7 @@ export default function Header() {
                 <Link to={route.path} onClick={closeOnLink}
                   className={isActive(route.path) ? 'active' : ''}
                   aria-current={isActive(route.path) ? 'page' : undefined}>
-                  ⛭ {route.label}
+                  {route.label}
                 </Link>
               </li>
             ))}

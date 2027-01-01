@@ -50,7 +50,7 @@ public sealed class P11AccountStateTests
                 var post = new Post
                 {
                     AuthorId = userId, Author = "Author", Title = "Bài thử", Excerpt = "e", Content = "c",
-                    PublishedAt = DateTime.UtcNow, Tags = []
+                    PublishedAt = DateTime.UtcNow, Status = "Published"
                 };
                 db.Posts.Add(post);
                 await db.SaveChangesAsync();

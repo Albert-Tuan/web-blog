@@ -124,11 +124,17 @@ try {
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await page.waitForURL(web + '/account');
   await page.goto(web + '/blog/new');
-  await page.getByLabel('Tiêu đề').fill('Bài viết của Alice');
-  await page.getByLabel('Tóm tắt').fill('Context + Axios + cookie');
-  await page.getByLabel('Nội dung (hỗ trợ HTML cơ bản)').fill('<h2>Nội dung an toàn</h2><img src="x" onerror="window.xssExecuted=true"><script>window.xssExecuted=true</script>');
-  await page.getByLabel('Tags (phân cách bằng dấu phẩy; tối đa 10 tag, 40 ký tự/tag)').fill('BrowserTest, React');
-  await page.getByRole('button', { name: 'Tạo bài viết', exact: true }).click();
+  // Hợp đồng B1–B4 (TV2): editor có sẵn Danh mục/Thẻ/HTML thuần, lưu bản nháp rồi đổi sang Published.
+  await page.getByLabel(/Tiêu đề/i).fill('Bài viết của Alice');
+  await page.getByLabel(/Tóm tắt/i).fill('Context + Axios + cookie');
+  await page.getByLabel(/Thẻ/i).fill('BrowserTest, React');
+  await page.locator('textarea#content').fill('<h2>Nội dung an toàn</h2><img src="x" onerror="window.xssExecuted=true"><script>window.xssExecuted=true</script>');
+  await page.getByRole('button', { name: /Lưu bản nháp/i }).click();
+  await page.waitForURL(/\/account\/posts/);
+  await page.getByRole('row', { name: /Bài viết của Alice/i }).getByRole('link', { name: 'Sửa' }).click();
+  await page.waitForURL(/\/blog\/\d+\/edit/);
+  await page.getByLabel('Trạng thái bài viết').selectOption('Published');
+  await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
   await page.waitForURL(/\/blog\/\d+$/);
   const article = page.url();
   await page.getByRole('heading', { name: 'Nội dung an toàn' }).waitFor();
@@ -174,7 +180,8 @@ try {
   assert.equal(await other.getByRole('link', { name: 'Sửa bài viết', exact: true }).count(), 0);
   await other.goto(article + '/edit');
   await other.getByRole('alert').waitFor();
-  assert.match(await other.getByRole('alert').innerText(), /chỉ được sửa bài viết do mình tạo/);
+  // Hợp đồng B3 (TV2): bài Published của người khác trả 404/403 ngắn gọn, không mở form sửa.
+  assert.match(await other.getByRole('alert').innerText(), /chỉ được sửa bài viết do mình tạo|Không tìm thấy|Not Found|Forbidden|không có quyền/i);
   assert.equal(await other.locator('form').count(), 0);
 
   // Cross-tab logout invalidates Context in another tab, not just the visible account page.
@@ -211,11 +218,14 @@ try {
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await page.getByRole('heading', { name: 'Tài khoản của bạn' }).waitFor();
   await page.goto(article);
-  page.once('dialog', dialog => dialog.dismiss());
+  // Hợp đồng B3 (TV2): ConfirmDialog trong trang thay cho window.confirm.
   await page.getByRole('button', { name: 'Xóa bài viết', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.waitFor();
+  await dialog.getByRole('button', { name: 'Hủy' }).click();
   assert.equal(page.url(), article);
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Xóa bài viết', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Xác nhận' }).click();
   await page.waitForURL(web + '/blog');
   await page.goto(article);
   await page.getByRole('alert').waitFor();
