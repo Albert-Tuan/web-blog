@@ -23,7 +23,7 @@ export default function Header() {
   // closeOnLink trên từng liên kết (không setState đồng bộ trong effect).
   useEffect(() => {
     const onKey = event => { if (event.key === 'Escape') setMenuOpen(false); };
-    const media = window.matchMedia('(min-width: 769px)');
+    const media = window.matchMedia('(min-width: 901px)');
     const onWide = () => { if (media.matches) setMenuOpen(false); };
     document.addEventListener('keydown', onKey);
     media.addEventListener('change', onWide);
@@ -49,15 +49,15 @@ export default function Header() {
         <div className="auth-nav" aria-label="Tài khoản">
           {status === 'loading' ? <span role="status">Đang kiểm tra phiên…</span> : isAuthenticated ? (
             <>
-              <Link to="/account" onClick={closeOnLink}>{user.displayName || user.email}</Link>
-              {user.role === 'Admin' && <span className="dd-badge">Admin</span>}
-              <Link to="/blog/new" className="dd-link-strong" onClick={closeOnLink}>Viết bài</Link>
-              <button type="button" className="dd-link-button" onClick={() => { closeOnLink(); logout(); }}>Đăng xuất</button>
+              <Link to="/account" className="header-account-link" onClick={closeOnLink}>{user.displayName || user.email}</Link>
+              {user.role === 'Admin' && <span className="dd-badge header-desktop-only">Admin</span>}
+              <Link to="/blog/new" className="dd-link-strong header-desktop-only" onClick={closeOnLink}>Viết bài</Link>
+              <button type="button" className="dd-link-button header-desktop-only" onClick={() => { closeOnLink(); logout(); }}>Đăng xuất</button>
             </>
           ) : (
             <>
               <Link to="/login" onClick={closeOnLink}>Đăng nhập</Link>
-              <Link to="/register" onClick={closeOnLink}>Đăng ký</Link>
+              <Link to="/register" className="header-desktop-only" onClick={closeOnLink}>Đăng ký</Link>
             </>
           )}
         </div>
@@ -102,6 +102,15 @@ export default function Header() {
                 </Link>
               </li>
             ))}
+            <li className="mobile-account-actions">
+              {isAuthenticated ? <>
+                <Link to="/blog/new" onClick={closeOnLink}>Viết bài</Link>
+                <Link to="/account" onClick={closeOnLink}>Tài khoản</Link>
+                <button type="button" className="dd-link-button" onClick={() => { closeOnLink(); logout(); }}>Đăng xuất</button>
+              </> : <>
+                <Link to="/register" onClick={closeOnLink}>Đăng ký</Link>
+              </>}
+            </li>
           </ul>
         </div>
       </nav>
