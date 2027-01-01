@@ -1,0 +1,16 @@
+.git
+.github
+**/bin
+**/obj
+**/node_modules
+dist
+tests
+test-results
+docs
+**/.env
+**/.env.*
+deploy/*.env
+**/*.db
+**/*.db-*
+**/App_Data
+**/keys

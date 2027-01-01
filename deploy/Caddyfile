@@ -1,0 +1,20 @@
+# SITE_ADDRESS là tên miền thì Caddy tự xin và gia hạn chứng chỉ HTTPS.
+{$SITE_ADDRESS} {
+	encode gzip
+
+	# API và callback Google: giữ nguyên đường dẫn, 404 của API không biến thành trang HTML.
+	@api path /api/* /signin-google
+	handle @api {
+		request_body {
+			max_size 5MB
+		}
+		reverse_proxy api:8080
+	}
+
+	# Còn lại là React: không có file thì trả index.html để F5 ở /blog/1 vẫn chạy.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
