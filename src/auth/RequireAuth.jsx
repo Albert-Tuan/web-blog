@@ -5,7 +5,7 @@ import ApiStatus from '../components/ApiStatus';
 // admin=true: chỉ cho qua khi người dùng đã xác thực có role Admin.
 // Thiếu quyền thì hiện 403 tại chỗ, không lặp vòng chuyển trang về login.
 export default function RequireAuth({ children, admin = false }) {
-  const { status, error, refresh, isAuthenticated, user } = useAuth();
+  const { status, error, backgroundError, refresh, isAuthenticated, user } = useAuth();
   const location = useLocation();
   if (status === 'loading' || status === 'error') return (
     <main className="main-content"><div className="container">
@@ -22,5 +22,8 @@ export default function RequireAuth({ children, admin = false }) {
       </div>
     </div></main>
   );
-  return children;
+  return <>
+    {backgroundError && <div className="container"><p role="alert" className="api-error">{backgroundError} <button type="button" className="dd-link-button" onClick={() => refresh(true)}>Thử lại</button></p></div>}
+    {children}
+  </>;
 }
