@@ -3,6 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>60f21d42-34bc-4ea9-8535-7e61177cdb2f</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
     <!-- Cho project test tham chiếu nội bộ module bằng InternalsVisibleTo. -->
