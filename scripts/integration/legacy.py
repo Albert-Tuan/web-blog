@@ -16,8 +16,8 @@ def legacy_flow(client, token, database, start, stop, password, payload, article
     email = 'Legacy@example.com'
     path = f"/api/posts/{article['id']}"
     detail = client().request('GET', path)[0]
-    assert detail == article and article['authorId'] == 17
-    print('REL-04 public legacy email:', detail['author'] == email)
+    assert article.items() <= detail.items() and article['authorId'] == 17
+    assert detail['author'] == 'Thành viên 17'  # QA-04: không lộ email tác giả cũ.
     login = dict(email=email, password=password)
     user = client()
     result, _ = user.request('POST', '/api/auth/login', login, expected=(200, 403))
@@ -50,10 +50,11 @@ def legacy_flow(client, token, database, start, stop, password, payload, article
     assert current['id'] == 17 and current['emailConfirmed'] is True
     profile, _ = user.request('GET', '/api/me/profile')
     assert profile['email'] == email and profile['displayName'] == 'Thành viên 17'
-    assert user.request('GET', path)[0] == article
+    # Chủ bài thấy thêm quyền sửa, xóa; phần còn lại giữ nguyên.
+    assert user.request('GET', path)[0] == dict(detail, canEdit=True, canDelete=True)
     new, _ = user.request('POST', '/api/posts', payload, expected=201)
     assert new['authorId'] == 17 and new['author'] == profile['displayName']
-    user.request('DELETE', f"/api/posts/{new['id']}", expected=204)
+    user.request('DELETE', f"/api/posts/{new['id']}?version={new['version']}", expected=204)
     user.request('POST', '/api/auth/logout', expected=204)
     print('REL-02 steps 6-12 PASS on', 'CONTROL COPY ONLY' if control else 'actual upgrade')
     if control:

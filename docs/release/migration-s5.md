@@ -1,56 +1,34 @@
-# Ghi chú cho migration S5 (`DevDiaryV12`)
+# Migration S5 (`DevDiaryV12`)
 
-Ngày 31/12/2026 đã ghép thử `feature/services` với PR #11 của TV2 (commit `08a637e`) trong thư mục tạm. Migration chưa đưa vào repo vì spec yêu cầu sinh một lần trên code đã ghép chính thức.
+Tạo bảng cho Blog và Services sau khi ghép ba module: `Categories`, `Tags`, `PostTags`, `Comments`, `Contacts`, `PremiumPlans`, `Payments`, `Subscriptions`, và thêm cột cho `Posts`.
 
-**Kết luận: không dùng nguyên migration EF tự sinh.** Database trống chạy được, nhưng database cũ có bài viết hoặc tài khoản thì lỗi.
+Luôn chạy đủ hai bước, kể cả database mới. Thiếu `backfill` thì bài viết chưa có thẻ và chưa tìm kiếm được:
 
-## Khi ghép code
-
-- `WebBlog.Api.csproj`: giữ cả `MailKit` (TV3) và `HtmlSanitizer` (TV2).
-- Sau PR #16, PR #11 còn xung đột ở `Header.jsx` và `ListToolbar.jsx`; TV2 xử lý.
-- Test Identity tạo `Post` có `Tags` không còn build được, TV1 cần sửa: `P11AccountStateTests`, `P12PreservationTests`, `P15TransactionTests`. Sau đó còn trượt `P12_06` (đọc cột `Tags`) và `P14_07` (đăng bài).
-- Test Blog đặt đồng hồ giả cố định ngày 30/12/2026 (`BlogHost.DefaultUtc`), nên từ ngày 31/12 cookie bị coi là hết hạn và 5 ca trượt. TV2 cần đổi sang ngày xa hơn hoặc giờ hiện tại.
-
-## Sửa `DevDiaryV12` sau khi sinh
-
-```powershell
-dotnet ef migrations add DevDiaryV12 --project backend/WebBlog.Api
+```bash
+dotnet backend/WebBlog.Api/bin/Debug/net10.0/WebBlog.Api.dll --task migrate
+dotnet backend/WebBlog.Api/bin/Debug/net10.0/WebBlog.Api.dll --task backfill
 ```
 
-1. Đầu hàm `Up`, cất thẻ cũ để `BlogModule.BackfillAsync` chuyển sang `Tags`/`PostTags`:
+## Chỗ sửa tay so với bản EF tự sinh
 
-```csharp
-migrationBuilder.Sql("""
-    CREATE TABLE "__LegacyPostTags" ("PostId" INTEGER NOT NULL PRIMARY KEY, "TagsJson" TEXT NOT NULL);
-    INSERT INTO "__LegacyPostTags" ("PostId", "TagsJson") SELECT "Id", "Tags" FROM "Posts";
-    """);
-```
+Không sinh lại file này bằng `dotnet ef`, vì sẽ mất các chỗ sau:
 
-2. EF đoán nhầm là đổi tên cột `Tags` thành `UpdatedAt`. Thay `RenameColumn` đó bằng `DropColumn` cột `Tags` và `AddColumn<DateTime>` cột `UpdatedAt` (`nullable: false`).
-3. Cột `Status` của `Posts`: đổi `defaultValue: ""` thành `"Published"`, nếu không sẽ vi phạm `CK_Posts_Status_Enum`.
-4. Xóa 8 lệnh `UpdateData` của `Posts` (ghi đè bài mẫu đã sửa), và `InsertData` của `Tags`, `PostTags` (trùng với phần backfill). Giữ `InsertData` của `Categories` và `PremiumPlans`.
-5. Trước lệnh `CreateIndex` đầu tiên:
-
-```csharp
-migrationBuilder.Sql("""UPDATE "Posts" SET "UpdatedAt" = "PublishedAt";""");
-```
-
-## Migration P5 của TV1
-
-PR #16 đã sửa lỗi tên hiển thị rỗng của tài khoản cũ. QA-02 (`SearchText` phải rỗng trước backfill) được sửa trên nhánh `fix/qa-02-searchtext`. EF không chạy lại migration đã có trong lịch sử: database trên máy cá nhân đã chạy P5 cũ chỉ cần chạy `--task backfill`.
-
-QA-04: backfill Blog của TV2 đổi tác giả là email thành `Thành viên {id}`. Yêu cầu mới là ưu tiên tên công khai của tài khoản, nên TV2 cần chỉnh `BlogBackfill.BackfillPostsAsync`.
+1. Cất thẻ cũ vào `__LegacyPostTags` trước khi bỏ cột `Posts.Tags`; `backfill` đọc bảng này để tạo `Tags` và `PostTags`.
+2. EF đoán nhầm là đổi tên `Tags` thành `UpdatedAt`. Đã tách thành xóa cột và thêm cột.
+3. `Status` của bài cũ là `Published`, `UpdatedAt` bằng `PublishedAt`.
+4. Bỏ các lệnh ghi đè 8 bài mẫu và thêm sẵn thẻ, vì bài có thể đã được sửa và thẻ do `backfill` tạo.
+5. `Down` báo lỗi: muốn quay lại thì khôi phục bản sao lưu, theo `docs/identity/schema.md`.
 
 ## Kết quả thử
 
-Thử ngày 31/12/2026, trước PR #16; khi làm S5 phải chạy lại trên code mới.
+Ngày 02/01/2027, `scripts/smoke-api.py` đạt 230 lượt gọi API. Script chạy trên database mới và database nâng cấp từ F0:
 
-| Kiểm tra | Database trống | Database cũ (có tài khoản, bài tự viết, bài mẫu đã sửa) |
-|---|---|---|
-| `migrate`, `backfill`, rồi chạy lại cả hai | Đạt, lần hai không đổi dữ liệu | Đạt, lần hai không đổi dữ liệu |
-| Số bảng, `integrity_check`, `foreign_key_check` | 14, ok, không lỗi | 14, ok, không lỗi |
-| Bài, thẻ, liên kết | 8, 21, 24 | Đủ 9 bài, bài đã sửa giữ nguyên, thẻ trùng được gộp |
-| Tài khoản cũ | – | Giữ Id và mật khẩu, tác giả không còn lộ email, phiên cũ bị thu hồi |
+- Đủ 14 bảng, 57 ràng buộc CHECK, index và khóa ngoại; `integrity_check` và `foreign_key_check` không lỗi.
+- Tài khoản cũ giữ Id và mật khẩu, phiên cũ bị thu hồi.
+- Bài cũ giữ nội dung và thẻ. `backfill` chỉ cắt khoảng trắng hai đầu nội dung và thay tác giả là email bằng tên hiển thị (QA-04).
+- Chạy lại `migrate` và `backfill` không đổi dữ liệu.
+
+Chưa chạy lại bằng Docker với migration này.
 
 ## Dọn bảng tạm
 

@@ -71,7 +71,7 @@ AdminContactsPage.jsx → GET /api/admin/contacts (tìm, lọc, sắp xếp, ph�
 
 ### Chạy thử S1 trên máy
 
-Bảng `Contacts` chưa có migration (xem mục dưới), nên chạy thử bằng database tạm ở môi trường `Testing`. PowerShell, từ thư mục gốc; chọn mật khẩu thử 12–128 ký tự:
+Chạy thử bằng database tạm ở môi trường `Testing` để không đụng database đang dùng. PowerShell, từ thư mục gốc; chọn mật khẩu thử 12–128 ký tự:
 
 ```powershell
 $env:ASPNETCORE_ENVIRONMENT = 'Testing'
@@ -151,7 +151,6 @@ Triển khai và lịch trình còn lại: [docs/release/README.md](../release/R
 
 ## Chưa làm
 
-- **Migration cho bốn bảng của Services: để S5 theo spec.** Trong lúc chờ, `dotnet ef database update`, `--task migrate` và test `CliTaskTests.Migrate_creates_the_schema_then_exits` sẽ báo lỗi vì model có thay đổi chưa có migration. Spec đã lường trước việc này; không bỏ test và không tắt cảnh báo.
 - `/about` chưa có hồ sơ ba thành viên: chờ thông tin thật của từng người.
 - Email và GitHub ở cuối trang `/contact` vẫn là nội dung cũ, chờ nhóm xác nhận.
 - Thanh toán mới kiểm bằng khóa thử và IPN tự ký theo tài liệu VNPAY. **Chưa xác minh với cổng sandbox thật**, vì VNPAY chỉ gọi được IPN tới địa chỉ HTTPS công khai.

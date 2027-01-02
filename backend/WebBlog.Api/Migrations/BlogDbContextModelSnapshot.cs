@@ -153,9 +153,17 @@ namespace WebBlog.Api.Migrations
                     b.Property<int?>("AuthorId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("CategoryId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
                     b.Property<string>("Content")
                         .IsRequired()
                         .HasMaxLength(100000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Excerpt")
@@ -163,11 +171,33 @@ namespace WebBlog.Api.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTime>("PublishedAt")
+                    b.Property<bool>("IsPremium")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime?>("PublishedAt")
                         .HasColumnType("TEXT");
 
-                    b.PrimitiveCollection<string>("Tags")
+                    b.Property<string>("SearchContent")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SearchExcerpt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SearchTitle")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ThumbnailUrl")
+                        .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Title")
@@ -175,94 +205,628 @@ namespace WebBlog.Api.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
                     b.HasKey("Id");
 
-                    b.HasIndex("AuthorId");
+                    b.HasIndex("CategoryId")
+                        .HasDatabaseName("IX_Posts_Category");
 
-                    b.HasIndex("PublishedAt");
+                    b.HasIndex("AuthorId", "UpdatedAt")
+                        .HasDatabaseName("IX_Posts_Author_Updated");
 
-                    b.ToTable("Posts");
+                    b.HasIndex("Status", "PublishedAt", "Id")
+                        .HasDatabaseName("IX_Posts_Status_Date_Id");
+
+                    b.ToTable("Posts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Posts_Author_Length", "length(\"Author\") <= 254");
+
+                            t.HasCheckConstraint("CK_Posts_Content_Length", "length(\"Content\") <= 100000");
+
+                            t.HasCheckConstraint("CK_Posts_Excerpt_Length", "length(\"Excerpt\") <= 500");
+
+                            t.HasCheckConstraint("CK_Posts_IsPremium_Bool", "\"IsPremium\" IN (0, 1)");
+
+                            t.HasCheckConstraint("CK_Posts_Published_Has_Date", "\"Status\" <> 'Published' OR \"PublishedAt\" IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_Posts_Status_Enum", "\"Status\" IN ('Draft', 'Published', 'Hidden')");
+
+                            t.HasCheckConstraint("CK_Posts_Title_Length", "length(trim(\"Title\")) BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("CK_Posts_Version_Positive", "typeof(\"Version\") = 'integer' AND \"Version\" >= 1");
+                        });
 
                     b.HasData(
                         new
                         {
                             Id = 1,
                             Author = "Albert Tuan",
-                            Content = "\n      <p>Hôm nay là ngày đầu tiên tôi bắt đầu học React.js, và tôi đã học được rất nhiều thứ!</p>\n      \n      <h3>1. Component là gì?</h3>\n      <p>Component là một khối UI có thể tái sử dụng. Giống như một \"viên gạch\" để xây dựng giao diện. Mỗi component có thể chứa logic riêng và giao diện riêng.</p>\n      \n      <h3>2. JSX - Kết hợp JS và HTML</h3>\n      <p>JSX cho phép chúng ta viết HTML trong JavaScript. Trông có vẻ lạ lúc đầu, nhưng sau đó tôi nhận ra nó rất tiện lợi!</p>\n      \n      <h3>3. State và Props</h3>\n      <p>State là dữ liệu nội bộ của component, còn Props là dữ liệu được truyền vào từ bên ngoài. Hiểu được sự khác nhau này là chìa khóa để học React.</p>\n      \n      <h3>Kết luận</h3>\n      <p>Ngày đầu tiên với React khá thú vị. Tôi đã tạo được component đầu tiên và hiểu được cách React quản lý giao diện. Looking forward to learning more!</p>\n    ",
+                            CategoryId = 1,
+                            Content = "<p>Hôm nay là ngày đầu tiên tôi bắt đầu học React.js, và tôi đã học được rất nhiều thứ!</p>\n      \n      <h3>1. Component là gì?</h3>\n      <p>Component là một khối UI có thể tái sử dụng. Giống như một \"viên gạch\" để xây dựng giao diện. Mỗi component có thể chứa logic riêng và giao diện riêng.</p>\n      \n      <h3>2. JSX - Kết hợp JS và HTML</h3>\n      <p>JSX cho phép chúng ta viết HTML trong JavaScript. Trông có vẻ lạ lúc đầu, nhưng sau đó tôi nhận ra nó rất tiện lợi!</p>\n      \n      <h3>3. State và Props</h3>\n      <p>State là dữ liệu nội bộ của component, còn Props là dữ liệu được truyền vào từ bên ngoài. Hiểu được sự khác nhau này là chìa khóa để học React.</p>\n      \n      <h3>Kết luận</h3>\n      <p>Ngày đầu tiên với React khá thú vị. Tôi đã tạo được component đầu tiên và hiểu được cách React quản lý giao diện. Looking forward to learning more!</p>",
                             Excerpt = "Hôm nay tôi bắt đầu hành trình học React. Component, JSX, state... bao nhiêu thứ mới lạ!",
+                            IsPremium = false,
                             PublishedAt = new DateTime(2024, 10, 15, 0, 0, 0, 0, DateTimeKind.Utc),
-                            Tags = "[\"React\",\"JavaScript\",\"C\\u01A1 b\\u1EA3n\"]",
-                            Title = "Ngày đầu tiên với React.js"
+                            SearchContent = "HÔM NAY LÀ NGÀY ĐẦU TIÊN TÔI BẮT ĐẦU HỌC REACT.JS, VÀ TÔI ĐÃ HỌC ĐƯỢC RẤT NHIỀU THỨ! 1. COMPONENT LÀ GÌ? COMPONENT LÀ MỘT KHỐI UI CÓ THỂ TÁI SỬ DỤNG. GIỐNG NHƯ MỘT \"VIÊN GẠCH\" ĐỂ XÂY DỰNG GIAO DIỆN. MỖI COMPONENT CÓ THỂ CHỨA LOGIC RIÊNG VÀ GIAO DIỆN RIÊNG. 2. JSX - KẾT HỢP JS VÀ HTML JSX CHO PHÉP CHÚNG TA VIẾT HTML TRONG JAVASCRIPT. TRÔNG CÓ VẺ LẠ LÚC ĐẦU, NHƯNG SAU ĐÓ TÔI NHẬN RA NÓ RẤT TIỆN LỢI! 3. STATE VÀ PROPS STATE LÀ DỮ LIỆU NỘI BỘ CỦA COMPONENT, CÒN PROPS LÀ DỮ LIỆU ĐƯỢC TRUYỀN VÀO TỪ BÊN NGOÀI. HIỂU ĐƯỢC SỰ KHÁC NHAU NÀY LÀ CHÌA KHÓA ĐỂ HỌC REACT. KẾT LUẬN NGÀY ĐẦU TIÊN VỚI REACT KHÁ THÚ VỊ. TÔI ĐÃ TẠO ĐƯỢC COMPONENT ĐẦU TIÊN VÀ HIỂU ĐƯỢC CÁCH REACT QUẢN LÝ GIAO DIỆN. LOOKING FORWARD TO LEARNING MORE!",
+                            SearchExcerpt = "HÔM NAY TÔI BẮT ĐẦU HÀNH TRÌNH HỌC REACT. COMPONENT, JSX, STATE... BAO NHIÊU THỨ MỚI LẠ!",
+                            SearchTitle = "NGÀY ĐẦU TIÊN VỚI REACT.JS",
+                            Status = "Published",
+                            Title = "Ngày đầu tiên với React.js",
+                            UpdatedAt = new DateTime(2024, 10, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Version = 1
                         },
                         new
                         {
                             Id = 2,
                             Author = "Albert Tuan",
+                            CategoryId = 1,
                             Content = "<p>Nội dung chi tiết về Flexbox...</p>",
                             Excerpt = "Sau nhiều ngày vật lộn với float và grid, cuối cùng tôi cũng hiểu Flexbox rồi! Chia sẻ cách tôi học nó.",
+                            IsPremium = false,
                             PublishedAt = new DateTime(2024, 10, 18, 0, 0, 0, 0, DateTimeKind.Utc),
-                            Tags = "[\"CSS\",\"Flexbox\",\"Layout\"]",
-                            Title = "CSS Flexbox không khó như bạn nghĩ"
+                            SearchContent = "NỘI DUNG CHI TIẾT VỀ FLEXBOX...",
+                            SearchExcerpt = "SAU NHIỀU NGÀY VẬT LỘN VỚI FLOAT VÀ GRID, CUỐI CÙNG TÔI CŨNG HIỂU FLEXBOX RỒI! CHIA SẺ CÁCH TÔI HỌC NÓ.",
+                            SearchTitle = "CSS FLEXBOX KHÔNG KHÓ NHƯ BẠN NGHĨ",
+                            Status = "Published",
+                            Title = "CSS Flexbox không khó như bạn nghĩ",
+                            UpdatedAt = new DateTime(2024, 10, 18, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Version = 1
                         },
                         new
                         {
                             Id = 3,
                             Author = "Albert Tuan",
+                            CategoryId = 1,
                             Content = "<p>Nội dung chi tiết về Git...</p>",
                             Excerpt = "Commit, push, pull, merge... Tưởng khó hoá ra dễ! Ghi chú lại những lệnh Git cơ bản tôi hay dùng.",
+                            IsPremium = false,
                             PublishedAt = new DateTime(2024, 10, 22, 0, 0, 0, 0, DateTimeKind.Utc),
-                            Tags = "[\"Git\",\"GitHub\",\"Version Control\"]",
-                            Title = "Git & GitHub cho người mới bắt đầu"
+                            SearchContent = "NỘI DUNG CHI TIẾT VỀ GIT...",
+                            SearchExcerpt = "COMMIT, PUSH, PULL, MERGE... TƯỞNG KHÓ HOÁ RA DỄ! GHI CHÚ LẠI NHỮNG LỆNH GIT CƠ BẢN TÔI HAY DÙNG.",
+                            SearchTitle = "GIT & GITHUB CHO NGƯỜI MỚI BẮT ĐẦU",
+                            Status = "Published",
+                            Title = "Git & GitHub cho người mới bắt đầu",
+                            UpdatedAt = new DateTime(2024, 10, 22, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Version = 1
                         },
                         new
                         {
                             Id = 4,
                             Author = "Albert Tuan",
+                            CategoryId = 1,
                             Content = "<p>Nội dung chi tiết về project blog...</p>",
                             Excerpt = "Để ôn lại kiến thức, tôi quyết định làm một blog cá nhân. Và đây là nhật ký hành trình!",
+                            IsPremium = false,
                             PublishedAt = new DateTime(2024, 10, 25, 0, 0, 0, 0, DateTimeKind.Utc),
-                            Tags = "[\"Project\",\"React\",\"Blog\"]",
-                            Title = "Tự xây blog cá nhân với React"
+                            SearchContent = "NỘI DUNG CHI TIẾT VỀ PROJECT BLOG...",
+                            SearchExcerpt = "ĐỂ ÔN LẠI KIẾN THỨC, TÔI QUYẾT ĐỊNH LÀM MỘT BLOG CÁ NHÂN. VÀ ĐÂY LÀ NHẬT KÝ HÀNH TRÌNH!",
+                            SearchTitle = "TỰ XÂY BLOG CÁ NHÂN VỚI REACT",
+                            Status = "Published",
+                            Title = "Tự xây blog cá nhân với React",
+                            UpdatedAt = new DateTime(2024, 10, 25, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Version = 1
                         },
                         new
                         {
                             Id = 5,
                             Author = "Albert Tuan",
+                            CategoryId = 1,
                             Content = "<p>Nội dung chi tiết về games...</p>",
                             Excerpt = "Không có gì thú vị hơn việc học code qua game! Giới thiệu 5 trang web giúp học JS một cách vui vẻ.",
+                            IsPremium = false,
                             PublishedAt = new DateTime(2024, 10, 28, 0, 0, 0, 0, DateTimeKind.Utc),
-                            Tags = "[\"JavaScript\",\"Game\",\"H\\u1ECDc t\\u1EADp\"]",
-                            Title = "Học JavaScript qua 5 trò chơi nhỏ"
+                            SearchContent = "NỘI DUNG CHI TIẾT VỀ GAMES...",
+                            SearchExcerpt = "KHÔNG CÓ GÌ THÚ VỊ HƠN VIỆC HỌC CODE QUA GAME! GIỚI THIỆU 5 TRANG WEB GIÚP HỌC JS MỘT CÁCH VUI VẺ.",
+                            SearchTitle = "HỌC JAVASCRIPT QUA 5 TRÒ CHƠI NHỎ",
+                            Status = "Published",
+                            Title = "Học JavaScript qua 5 trò chơi nhỏ",
+                            UpdatedAt = new DateTime(2024, 10, 28, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Version = 1
                         },
                         new
                         {
                             Id = 6,
                             Author = "Albert Tuan",
+                            CategoryId = 1,
                             Content = "<p>Nội dung chi tiết về Async/Await...</p>",
                             Excerpt = "Callback, Promise, Async/Await - trời ơi sao JavaScript có nhiều cách xử lý bất đồng bộ thế!",
+                            IsPremium = false,
                             PublishedAt = new DateTime(2024, 11, 1, 0, 0, 0, 0, DateTimeKind.Utc),
-                            Tags = "[\"JavaScript\",\"Async\",\"N\\u00E2ng cao\"]",
-                            Title = "Async/Await là gì vậy?"
+                            SearchContent = "NỘI DUNG CHI TIẾT VỀ ASYNC/AWAIT...",
+                            SearchExcerpt = "CALLBACK, PROMISE, ASYNC/AWAIT - TRỜI ƠI SAO JAVASCRIPT CÓ NHIỀU CÁCH XỬ LÝ BẤT ĐỒNG BỘ THẾ!",
+                            SearchTitle = "ASYNC/AWAIT LÀ GÌ VẬY?",
+                            Status = "Published",
+                            Title = "Async/Await là gì vậy?",
+                            UpdatedAt = new DateTime(2024, 11, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Version = 1
                         },
                         new
                         {
                             Id = 7,
                             Author = "Albert Tuan",
+                            CategoryId = 1,
                             Content = "<p>Nội dung chi tiết về API...</p>",
                             Excerpt = "GET, POST, PUT, DELETE - những HTTP methods cơ bản mà developer nào cũng cần biết.",
+                            IsPremium = false,
                             PublishedAt = new DateTime(2024, 11, 5, 0, 0, 0, 0, DateTimeKind.Utc),
-                            Tags = "[\"API\",\"REST\",\"Backend\"]",
-                            Title = "Tìm hiểu về API và RESTful"
+                            SearchContent = "NỘI DUNG CHI TIẾT VỀ API...",
+                            SearchExcerpt = "GET, POST, PUT, DELETE - NHỮNG HTTP METHODS CƠ BẢN MÀ DEVELOPER NÀO CŨNG CẦN BIẾT.",
+                            SearchTitle = "TÌM HIỂU VỀ API VÀ RESTFUL",
+                            Status = "Published",
+                            Title = "Tìm hiểu về API và RESTful",
+                            UpdatedAt = new DateTime(2024, 11, 5, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Version = 1
                         },
                         new
                         {
                             Id = 8,
                             Author = "Albert Tuan",
+                            CategoryId = 1,
                             Content = "<p>Nội dung chi tiết về VS Code extensions...</p>",
                             Excerpt = "Những extension không thể thiếu cho React developer: Prettier, ESLint, Auto Rename Tag...",
+                            IsPremium = false,
                             PublishedAt = new DateTime(2024, 11, 10, 0, 0, 0, 0, DateTimeKind.Utc),
-                            Tags = "[\"VS Code\",\"Tools\",\"Productivity\"]",
-                            Title = "5 VS Code extensions giúp tôi code nhanh hơn"
+                            SearchContent = "NỘI DUNG CHI TIẾT VỀ VS CODE EXTENSIONS...",
+                            SearchExcerpt = "NHỮNG EXTENSION KHÔNG THỂ THIẾU CHO REACT DEVELOPER: PRETTIER, ESLINT, AUTO RENAME TAG...",
+                            SearchTitle = "5 VS CODE EXTENSIONS GIÚP TÔI CODE NHANH HƠN",
+                            Status = "Published",
+                            Title = "5 VS Code extensions giúp tôi code nhanh hơn",
+                            UpdatedAt = new DateTime(2024, 11, 10, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Version = 1
+                        });
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Blog.Models.Category", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("Categories", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Categories_Description_Length", "length(\"Description\") <= 300");
+
+                            t.HasCheckConstraint("CK_Categories_Name_Length", "length(\"Name\") BETWEEN 2 AND 80");
+
+                            t.HasCheckConstraint("CK_Categories_NormalizedName_NotEmpty", "length(\"NormalizedName\") > 0");
+
+                            t.HasCheckConstraint("CK_Categories_Version_Positive", "typeof(\"Version\") = 'integer' AND \"Version\" >= 1");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            CreatedAt = new DateTime(2026, 12, 21, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "",
+                            Name = "Chưa phân loại",
+                            NormalizedName = "CHƯA PHÂN LOẠI",
+                            Version = 1
+                        });
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Blog.Models.Comment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AuthorName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PostId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SearchBody")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_Comments_User");
+
+                    b.HasIndex("PostId", "CreatedAt", "Id")
+                        .HasDatabaseName("IX_Comments_Post_Created_Id");
+
+                    b.ToTable("Comments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Comments_Body_Length", "length(\"Body\") BETWEEN 1 AND 2000");
+
+                            t.HasCheckConstraint("CK_Comments_UpdatedAt_After_CreatedAt", "\"UpdatedAt\" >= \"CreatedAt\"");
+
+                            t.HasCheckConstraint("CK_Comments_Version_Positive", "typeof(\"Version\") = 'integer' AND \"Version\" >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Blog.Models.PostTag", b =>
+                {
+                    b.Property<int>("PostId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TagId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("PostId", "TagId");
+
+                    b.HasIndex("PostId", "Position")
+                        .IsUnique();
+
+                    b.HasIndex("TagId", "PostId")
+                        .HasDatabaseName("IX_PostTags_Tag_Post");
+
+                    b.ToTable("PostTags", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PostTags_Position_Range", "typeof(\"Position\") = 'integer' AND \"Position\" BETWEEN 1 AND 10");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            PostId = 1,
+                            TagId = 1,
+                            Position = 1
+                        },
+                        new
+                        {
+                            PostId = 1,
+                            TagId = 2,
+                            Position = 2
+                        },
+                        new
+                        {
+                            PostId = 1,
+                            TagId = 3,
+                            Position = 3
+                        },
+                        new
+                        {
+                            PostId = 2,
+                            TagId = 4,
+                            Position = 1
+                        },
+                        new
+                        {
+                            PostId = 2,
+                            TagId = 5,
+                            Position = 2
+                        },
+                        new
+                        {
+                            PostId = 2,
+                            TagId = 6,
+                            Position = 3
+                        },
+                        new
+                        {
+                            PostId = 3,
+                            TagId = 7,
+                            Position = 1
+                        },
+                        new
+                        {
+                            PostId = 3,
+                            TagId = 8,
+                            Position = 2
+                        },
+                        new
+                        {
+                            PostId = 3,
+                            TagId = 9,
+                            Position = 3
+                        },
+                        new
+                        {
+                            PostId = 4,
+                            TagId = 10,
+                            Position = 1
+                        },
+                        new
+                        {
+                            PostId = 4,
+                            TagId = 1,
+                            Position = 2
+                        },
+                        new
+                        {
+                            PostId = 4,
+                            TagId = 11,
+                            Position = 3
+                        },
+                        new
+                        {
+                            PostId = 5,
+                            TagId = 2,
+                            Position = 1
+                        },
+                        new
+                        {
+                            PostId = 5,
+                            TagId = 12,
+                            Position = 2
+                        },
+                        new
+                        {
+                            PostId = 5,
+                            TagId = 13,
+                            Position = 3
+                        },
+                        new
+                        {
+                            PostId = 6,
+                            TagId = 2,
+                            Position = 1
+                        },
+                        new
+                        {
+                            PostId = 6,
+                            TagId = 14,
+                            Position = 2
+                        },
+                        new
+                        {
+                            PostId = 6,
+                            TagId = 15,
+                            Position = 3
+                        },
+                        new
+                        {
+                            PostId = 7,
+                            TagId = 16,
+                            Position = 1
+                        },
+                        new
+                        {
+                            PostId = 7,
+                            TagId = 17,
+                            Position = 2
+                        },
+                        new
+                        {
+                            PostId = 7,
+                            TagId = 18,
+                            Position = 3
+                        },
+                        new
+                        {
+                            PostId = 8,
+                            TagId = 19,
+                            Position = 1
+                        },
+                        new
+                        {
+                            PostId = 8,
+                            TagId = 20,
+                            Position = 2
+                        },
+                        new
+                        {
+                            PostId = 8,
+                            TagId = 21,
+                            Position = 3
+                        });
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Blog.Models.Tag", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("Tags", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Tags_Name_Length", "length(\"Name\") BETWEEN 1 AND 40");
+
+                            t.HasCheckConstraint("CK_Tags_NormalizedName_NotEmpty", "length(\"NormalizedName\") > 0");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Name = "React",
+                            NormalizedName = "REACT"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Name = "JavaScript",
+                            NormalizedName = "JAVASCRIPT"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Name = "Cơ bản",
+                            NormalizedName = "CƠ BẢN"
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Name = "CSS",
+                            NormalizedName = "CSS"
+                        },
+                        new
+                        {
+                            Id = 5,
+                            Name = "Flexbox",
+                            NormalizedName = "FLEXBOX"
+                        },
+                        new
+                        {
+                            Id = 6,
+                            Name = "Layout",
+                            NormalizedName = "LAYOUT"
+                        },
+                        new
+                        {
+                            Id = 7,
+                            Name = "Git",
+                            NormalizedName = "GIT"
+                        },
+                        new
+                        {
+                            Id = 8,
+                            Name = "GitHub",
+                            NormalizedName = "GITHUB"
+                        },
+                        new
+                        {
+                            Id = 9,
+                            Name = "Version Control",
+                            NormalizedName = "VERSION CONTROL"
+                        },
+                        new
+                        {
+                            Id = 10,
+                            Name = "Project",
+                            NormalizedName = "PROJECT"
+                        },
+                        new
+                        {
+                            Id = 11,
+                            Name = "Blog",
+                            NormalizedName = "BLOG"
+                        },
+                        new
+                        {
+                            Id = 12,
+                            Name = "Game",
+                            NormalizedName = "GAME"
+                        },
+                        new
+                        {
+                            Id = 13,
+                            Name = "Học tập",
+                            NormalizedName = "HỌC TẬP"
+                        },
+                        new
+                        {
+                            Id = 14,
+                            Name = "Async",
+                            NormalizedName = "ASYNC"
+                        },
+                        new
+                        {
+                            Id = 15,
+                            Name = "Nâng cao",
+                            NormalizedName = "NÂNG CAO"
+                        },
+                        new
+                        {
+                            Id = 16,
+                            Name = "API",
+                            NormalizedName = "API"
+                        },
+                        new
+                        {
+                            Id = 17,
+                            Name = "REST",
+                            NormalizedName = "REST"
+                        },
+                        new
+                        {
+                            Id = 18,
+                            Name = "Backend",
+                            NormalizedName = "BACKEND"
+                        },
+                        new
+                        {
+                            Id = 19,
+                            Name = "VS Code",
+                            NormalizedName = "VS CODE"
+                        },
+                        new
+                        {
+                            Id = 20,
+                            Name = "Tools",
+                            NormalizedName = "TOOLS"
+                        },
+                        new
+                        {
+                            Id = 21,
+                            Name = "Productivity",
+                            NormalizedName = "PRODUCTIVITY"
                         });
                 });
 
@@ -402,6 +966,240 @@ namespace WebBlog.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WebBlog.Api.Modules.Services.Contact", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(3000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SearchText")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("New");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Contacts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Contacts_Email_Length", "length(\"Email\") BETWEEN 1 AND 254");
+
+                            t.HasCheckConstraint("CK_Contacts_Message_Length", "length(\"Message\") BETWEEN 10 AND 3000");
+
+                            t.HasCheckConstraint("CK_Contacts_Name_Length", "length(\"Name\") BETWEEN 2 AND 80");
+
+                            t.HasCheckConstraint("CK_Contacts_Status", "\"Status\" IN ('New', 'Read', 'Resolved')");
+
+                            t.HasCheckConstraint("CK_Contacts_Subject_Length", "length(\"Subject\") BETWEEN 3 AND 150");
+
+                            t.HasCheckConstraint("CK_Contacts_UpdatedAt_After_CreatedAt", "\"UpdatedAt\" >= \"CreatedAt\"");
+
+                            t.HasCheckConstraint("CK_Contacts_Version_Positive", "typeof(\"Version\") = 'integer' AND \"Version\" >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Services.Payment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("AmountVnd")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ClientRequestId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DurationDays")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("OrderRef")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("PaidAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PlanId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderTxnId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderRef")
+                        .IsUnique();
+
+                    b.HasIndex("PlanId");
+
+                    b.HasIndex("Provider", "ProviderTxnId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Payments_Success")
+                        .HasFilter("\"Status\" = 'Paid' AND \"ProviderTxnId\" IS NOT NULL");
+
+                    b.HasIndex("UserId", "ClientRequestId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.ToTable("Payments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Payments_AmountVnd", "typeof(\"AmountVnd\") = 'integer' AND \"AmountVnd\" >= 0");
+
+                            t.HasCheckConstraint("CK_Payments_DurationDays", "typeof(\"DurationDays\") = 'integer' AND \"DurationDays\" > 0");
+
+                            t.HasCheckConstraint("CK_Payments_PaidAt_After_CreatedAt", "\"PaidAt\" IS NULL OR \"PaidAt\" >= \"CreatedAt\"");
+
+                            t.HasCheckConstraint("CK_Payments_Paid_Has_PaidAt", "(\"Status\" = 'Paid') = (\"PaidAt\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Payments_Status", "\"Status\" IN ('Pending', 'Paid', 'Failed')");
+
+                            t.HasCheckConstraint("CK_Payments_UpdatedAt_After_CreatedAt", "\"UpdatedAt\" >= \"CreatedAt\"");
+
+                            t.HasCheckConstraint("CK_Payments_Version_Positive", "typeof(\"Version\") = 'integer' AND \"Version\" >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Services.PremiumPlan", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DurationDays")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("PriceVnd")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("PremiumPlans", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PremiumPlans_DurationDays", "typeof(\"DurationDays\") = 'integer' AND \"DurationDays\" > 0");
+
+                            t.HasCheckConstraint("CK_PremiumPlans_IsActive_Bool", "\"IsActive\" IN (0, 1)");
+
+                            t.HasCheckConstraint("CK_PremiumPlans_PriceVnd", "typeof(\"PriceVnd\") = 'integer' AND \"PriceVnd\" >= 0");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Code = "DD30",
+                            DurationDays = 30,
+                            IsActive = true,
+                            Name = "Premium 30 ngày",
+                            PriceVnd = 29000L
+                        });
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Services.Subscription", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("EndsAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PaymentId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("StartsAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PaymentId")
+                        .IsUnique();
+
+                    b.ToTable("Subscriptions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Subscriptions_EndsAt_After_StartsAt", "\"EndsAt\" > \"StartsAt\"");
+                        });
+                });
+
             modelBuilder.Entity("WebBlog.Api.Models.AppUser", b =>
                 {
                     b.HasOne("WebBlog.Api.Modules.Identity.Models.Role", null)
@@ -426,6 +1224,46 @@ namespace WebBlog.Api.Migrations
                         .WithMany()
                         .HasForeignKey("AuthorId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("WebBlog.Api.Modules.Blog.Models.Category", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Blog.Models.Comment", b =>
+                {
+                    b.HasOne("WebBlog.Api.Models.Post", null)
+                        .WithMany()
+                        .HasForeignKey("PostId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WebBlog.Api.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Blog.Models.PostTag", b =>
+                {
+                    b.HasOne("WebBlog.Api.Models.Post", "Post")
+                        .WithMany("PostTags")
+                        .HasForeignKey("PostId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("WebBlog.Api.Modules.Blog.Models.Tag", "Tag")
+                        .WithMany("PostTags")
+                        .HasForeignKey("TagId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Post");
+
+                    b.Navigation("Tag");
                 });
 
             modelBuilder.Entity("WebBlog.Api.Modules.Identity.Models.EmailVerification", b =>
@@ -444,6 +1282,49 @@ namespace WebBlog.Api.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Services.Payment", b =>
+                {
+                    b.HasOne("WebBlog.Api.Modules.Services.PremiumPlan", "Plan")
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WebBlog.Api.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Plan");
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Services.Subscription", b =>
+                {
+                    b.HasOne("WebBlog.Api.Modules.Services.Payment", "Payment")
+                        .WithOne("Subscription")
+                        .HasForeignKey("WebBlog.Api.Modules.Services.Subscription", "PaymentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Payment");
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Models.Post", b =>
+                {
+                    b.Navigation("PostTags");
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Blog.Models.Tag", b =>
+                {
+                    b.Navigation("PostTags");
+                });
+
+            modelBuilder.Entity("WebBlog.Api.Modules.Services.Payment", b =>
+                {
+                    b.Navigation("Subscription");
                 });
 #pragma warning restore 612, 618
         }

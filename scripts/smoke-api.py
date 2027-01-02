@@ -129,11 +129,13 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             for status in ('live', 'ready'):
                 assert guest.request('GET', '/api/health/' + status)[0]['status'] == status
             print('MIG-07 health PASS')
-            posts, _ = guest.request('GET', '/api/posts')
-            assert len(posts) == 9 and posts[0]['title'] == 'Legacy article'
+            listing, _ = guest.request('GET', '/api/posts')
+            posts = listing['items']
+            assert listing['totalItems'] == len(posts) == 9 and posts[0]['title'] == 'Legacy article'
             assert posts[0]['authorId'] == 17 and posts[0]['publishedAt'].endswith('Z')
             guest.request('GET', '/api/auth/me', expected=401)
-            payload = dict(title='HTTP test', excerpt='Summary', content='<p>Content</p>', tags=[' Test ', 'test', 'SQLite'])
+            payload = dict(title='HTTP test', excerpt='Summary', content='<p>Content</p>', tags=[' Test ', 'SQLite'],
+                           categoryId=1, status='Published')
             legacy_flow(Client, verification_token, database, start, stop, password, payload, posts[0], violations)
             guest.request('POST', '/api/posts', payload, expected=401)
             guest.request('POST', '/api/auth/register', {'email':'a@example.com','displayName':'A','password':password}, expected=400, csrf=False)
@@ -196,22 +198,28 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             assert created['authorId'] == user['id'] and created['author'] == user['displayName']
             assert created['tags'] == ['Test', 'SQLite'] and headers['Location'].endswith(f'/api/posts/{post_id}')
             loaded, _ = guest.request('GET', f'/api/posts/{post_id}')
-            assert loaded == created
-            assert created in guest.request('GET', '/api/posts')[0]
-            bob.request('PUT', f'/api/posts/{post_id}', payload, expected=403)
-            bob.request('DELETE', f'/api/posts/{post_id}', expected=403)
+            # Khách thấy đúng bài vừa tạo nhưng không có quyền sửa, xóa.
+            assert loaded == dict(created, canEdit=False, canDelete=False)
+            listed = next(p for p in guest.request('GET', '/api/posts')[0]['items'] if p['id'] == post_id)
+            assert listed.items() <= loaded.items() and 'content' not in listed
+            versioned = {**payload, 'version': created['version']}
+            bob.request('PUT', f'/api/posts/{post_id}', versioned, expected=403)
+            bob.request('DELETE', f'/api/posts/{post_id}?version=1', expected=403)
             seed_id = next(p['id'] for p in posts if p['authorId'] is None)
-            alice.request('PUT', f'/api/posts/{seed_id}', payload, expected=403)
+            alice.request('PUT', f'/api/posts/{seed_id}', {**payload, 'version': 1}, expected=403)
             alice.request('POST', '/api/posts', payload, expected=400, csrf=False)
-            alice.request('PUT', f'/api/posts/{post_id}', payload, expected=400, csrf=False)
-            alice.request('DELETE', f'/api/posts/{post_id}', expected=400, csrf=False)
-            for bad in ({'title':' '}, {'title':'x'*201}, {'tags':None}, {'tags':[None]}, {'tags':['']}, {'tags':['x'*41]}, {'tags':['x']*11}):
+            alice.request('PUT', f'/api/posts/{post_id}', versioned, expected=400, csrf=False)
+            alice.request('DELETE', f'/api/posts/{post_id}?version=1', expected=400, csrf=False)
+            for bad in ({'title':' '}, {'title':'x'*201}, {'tags':None}, {'tags':[None]}, {'tags':['']}, {'tags':['x'*41]}, {'tags':[f'x{i}' for i in range(11)]}, {'tags':['Test',' test ']}):
                 alice.request('POST', '/api/posts', {**payload, **bad}, expected=400)
-            updated, _ = alice.request('PUT', f'/api/posts/{post_id}', {**payload, 'title':'Updated', 'tags':['Changed']})
+            updated, _ = alice.request('PUT', f'/api/posts/{post_id}', {**versioned, 'title':'Updated', 'tags':['Changed']})
+            alice.request('PUT', f'/api/posts/{post_id}', versioned, expected=409)  # Version cũ.
+            alice.request('POST', '/api/posts', {**payload, 'title':'Draft only', 'status':'Draft'}, expected=201)
+            assert all(p['title'] != 'Draft only' for p in guest.request('GET', '/api/posts')[0]['items'])
             assert updated['publishedAt'] == created['publishedAt']
             tags, _ = guest.request('GET', '/api/tags')
-            assert {'name':'Changed','count':1} in tags
-            alice.request('PUT', '/api/posts/999999', payload, expected=404)
+            assert {'name':'Changed','count':1} in tags['items']
+            alice.request('PUT', '/api/posts/999999', versioned, expected=404)
             _, headers = guest.request('OPTIONS', '/api/auth/login', headers={
                 'Origin':'http://localhost:5173','Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type,x-csrf-token'}, expected=204)
             assert headers['Access-Control-Allow-Origin'] == 'http://localhost:5173'
@@ -246,11 +254,11 @@ with tempfile.TemporaryDirectory(prefix='web-blog-auth-test-') as temporary:
             workflows(Client, verification_token, admin_email, password, alice, bob, other, post_id, payload, base, database, Path(outbox))
             changed_emails = [p.read_text() for p in Path(outbox).glob('password-changed-*.txt')]
             assert changed_emails.count(other['email']) == 1, 'Expected one Testing reset notification for Bob'
-            alice.request('DELETE', f'/api/posts/{post_id}', expected=204)
+            alice.request('DELETE', f"/api/posts/{post_id}?version={updated['version']}", expected=204)
             guest.request('GET', f'/api/posts/{post_id}', expected=404)
-            alice.request('DELETE', f'/api/posts/{post_id}', expected=404)
+            alice.request('DELETE', f'/api/posts/{post_id}?version=3', expected=404)
             tags, _ = guest.request('GET', '/api/tags')
-            assert not any(tag['name']=='Changed' for tag in tags)
+            assert not any(tag['name']=='Changed' for tag in tags['items'])
             # A fresh limiter instance with a small configured budget exercises 429 deterministically.
             stop()
             start(limit=3)
