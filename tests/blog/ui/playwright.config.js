@@ -8,5 +8,5 @@ export default defineConfig({
   workers: 1,
   timeout: 60_000,
   reporter: [['list']],
-  use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } },
+  use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 }, channel: process.env.PW_CHANNEL },
 });

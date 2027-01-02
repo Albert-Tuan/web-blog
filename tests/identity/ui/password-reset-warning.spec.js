@@ -20,7 +20,7 @@ async function loginAsAdmin(page) {
   await page.getByLabel('Email', { exact: true }).fill(adminEmail);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.waitForURL(servers.web + '/account');
+  await page.waitForURL(servers.web + '/admin');
 }
 
 test('HTTP 200 warning: đổi mật khẩu thành công, không retry, giữ thông báo sau refresh', async ({ page }) => {

@@ -55,7 +55,7 @@ async function login(page, email, isAdmin = false) {
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.waitForURL(servers.web + '/account');
+  await page.waitForURL(servers.web + (isAdmin ? '/admin' : '/account'));
 }
 
 test('B01 & B02: Phân trang 10/10/3, tìm kiếm ĐỆ QUY, lọc danh mục/tag và nút Back', async ({ page }) => {

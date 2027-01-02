@@ -11,13 +11,16 @@ export default function Header() {
   const { user, isAuthenticated, status, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const navId = useId();
-  const isActive = path => path === '/'
-    ? location.pathname === '/'
-    : location.pathname === path || location.pathname.startsWith(`${path}/`);
-
   const mainLinks = routesFor('main');
   const accountLinks = isAuthenticated ? routesFor('account') : [];
   const adminLinks = user?.role === 'Admin' ? routesFor('admin') : [];
+
+  // /admin/posts khớp cả "/admin" lẫn "/admin/posts": chỉ sáng mục khớp dài nhất.
+  const activePath = [...mainLinks, ...accountLinks, ...adminLinks]
+    .map(route => route.path)
+    .filter(path => location.pathname === path || (path !== '/' && location.pathname.startsWith(`${path}/`)))
+    .sort((a, b) => b.length - a.length)[0];
+  const isActive = path => path === activePath;
 
   // Đóng menu khi bấm Escape hoặc mở rộng màn hình; chuyển route tự đóng qua
   // closeOnLink trên từng liên kết (không setState đồng bộ trong effect).

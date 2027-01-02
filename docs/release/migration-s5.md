@@ -28,7 +28,7 @@ Ngày 02/01/2027, `scripts/smoke-api.py` đạt 230 lượt gọi API. Script ch
 - Bài cũ giữ nội dung và thẻ. `backfill` chỉ cắt khoảng trắng hai đầu nội dung và thay tác giả là email bằng tên hiển thị (QA-04).
 - Chạy lại `migrate` và `backfill` không đổi dữ liệu.
 
-Chưa chạy lại bằng Docker với migration này.
+Đã chạy bằng Docker trên máy cá nhân và trên máy chủ ngày 02/01/2027.
 
 ## Dọn bảng tạm
 

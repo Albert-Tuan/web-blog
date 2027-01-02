@@ -247,7 +247,7 @@ a:hover {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: var(--space-md) 0;
+  padding: var(--space-md) var(--gutter);
 }
 
 .logo {
@@ -1156,8 +1156,8 @@ a:hover {
 }
 .dd-layout-admin .navbar { background: var(--dd-primary); }
 
-/* UI-01: desktop >=1024px menu gọn, dài quá thì xuống dòng */
-@media (min-width: 1024px) {
+/* UI-01: desktop (>900px, khi không còn nút Menu) menu gọn, dài quá thì xuống dòng */
+@media (min-width: 901px) {
   .header-content { flex-wrap: wrap; }
   .navbar .container { max-width: var(--dd-content-max); }
   .nav-list { gap: 2px; flex-wrap: wrap; justify-content: center; }
@@ -1184,7 +1184,7 @@ a:hover {
 
 /* UI-R4: header mobile gọn — logo + tài khoản + Menu trên một hàng */
 @media (max-width: 900px) {
-  .header-content { flex-wrap: nowrap !important; gap: var(--dd-space-1); padding: var(--dd-space-1) 0; }
+  .header-content { flex-wrap: nowrap !important; gap: var(--dd-space-1); padding: var(--dd-space-1) var(--gutter); }
   .logo { font-size: 1.25rem; flex: 0 0 auto; }
   .logo-icon { width: 32px; height: 32px; font-size: 1rem; }
   .logo-text span { display: none; }
