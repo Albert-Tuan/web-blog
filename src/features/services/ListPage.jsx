@@ -27,7 +27,7 @@ export default function ListPage({ list, filters, sorts, columns, renderRow }) {
             <tbody>{data?.items.map(renderRow)}</tbody>
           </table>
         </div>
-        <Pagination page={data?.page} pageSize={data?.pageSize} totalItems={data?.totalItems}
+        <Pagination page={Number(query.page) || 1} pageSize={data?.pageSize} totalItems={data?.totalItems}
           totalPages={data?.totalPages} onPage={page => setQuery({ page: String(page) })} />
       </AsyncState>
     </>

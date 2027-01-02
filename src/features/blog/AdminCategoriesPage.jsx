@@ -23,7 +23,7 @@ const SORTS = [
 ];
 
 export default function AdminCategoriesPage() {
-  const { query, onChange, onPage, requestKey } = useUrlQuery(ALLOWED, 'name|asc');
+  const { query, page, onChange, onPage, requestKey } = useUrlQuery(ALLOWED, 'name|asc');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -174,7 +174,7 @@ export default function AdminCategoriesPage() {
         </div>
 
         <Pagination
-          page={data?.page}
+          page={page}
           pageSize={data?.pageSize}
           totalItems={data?.totalItems}
           totalPages={data?.totalPages}

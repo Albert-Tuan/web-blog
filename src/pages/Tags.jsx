@@ -25,7 +25,7 @@ const SORTS = [
 ];
 
 function Tags() {
-  const { query, onChange, onPage, requestKey } = useUrlQuery(ALLOWED, 'count|desc');
+  const { query, page, onChange, onPage, requestKey } = useUrlQuery(ALLOWED, 'count|desc');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [epoch, setEpoch] = useState(0);
@@ -70,7 +70,7 @@ function Tags() {
           </div>
 
           <Pagination
-            page={data?.page}
+            page={page}
             pageSize={data?.pageSize}
             totalItems={data?.totalItems}
             totalPages={data?.totalPages}

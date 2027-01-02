@@ -24,7 +24,7 @@ const SORTS = [
 ];
 
 export default function CategoriesPage() {
-  const { query, onChange, onPage, requestKey } = useUrlQuery(ALLOWED, 'name|asc');
+  const { query, page, onChange, onPage, requestKey } = useUrlQuery(ALLOWED, 'name|asc');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [epoch, setEpoch] = useState(0);
@@ -70,7 +70,7 @@ export default function CategoriesPage() {
             ))}
           </div>
           <Pagination
-            page={data?.page}
+            page={page}
             pageSize={data?.pageSize}
             totalItems={data?.totalItems}
             totalPages={data?.totalPages}

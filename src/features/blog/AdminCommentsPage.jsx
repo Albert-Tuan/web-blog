@@ -18,7 +18,7 @@ const SORTS = [
 ];
 
 export default function AdminCommentsPage() {
-  const { query, onChange, onPage, requestKey } = useUrlQuery(ALLOWED, 'createdAt|desc');
+  const { query, page, onChange, onPage, requestKey } = useUrlQuery(ALLOWED, 'createdAt|desc');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -112,7 +112,7 @@ export default function AdminCommentsPage() {
         </div>
 
         <Pagination
-          page={data?.page}
+          page={page}
           pageSize={data?.pageSize}
           totalItems={data?.totalItems}
           totalPages={data?.totalPages}

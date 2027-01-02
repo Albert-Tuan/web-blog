@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 
+process.env.PYTHONUTF8 = '1'; // Python trên Windows mặc định không đọc UTF-8.
+
 export function seedSql(database, statements, useWsl = false) {
   const script = `
 import sqlite3, sys

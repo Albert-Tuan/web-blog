@@ -17,7 +17,7 @@ const SORTS = [
 ];
 
 export default function AccountPostsPage() {
-  const { query, onChange, onPage, requestKey } = useUrlQuery(ALLOWED, 'updatedAt|desc');
+  const { query, page, onChange, onPage, requestKey } = useUrlQuery(ALLOWED, 'updatedAt|desc');
   const [data, setData] = useState(null);
   const [categories, setCategories] = useState([]);
   const [error, setError] = useState('');
@@ -173,7 +173,7 @@ export default function AccountPostsPage() {
           </div>
 
           <Pagination
-            page={data?.page}
+            page={page}
             pageSize={data?.pageSize}
             totalItems={data?.totalItems}
             totalPages={data?.totalPages}

@@ -104,5 +104,6 @@ export function useUrlQuery(allowedKeys, defaultSort) {
     });
   }, [setParams]);
 
-  return { query, apiParams, onChange, onPage, requestKey: JSON.stringify(apiParams) };
+  // page lấy từ URL để bấm trang liên tiếp không bị mất lượt khi dữ liệu chưa tải xong.
+  return { query, apiParams, page: Number(apiParams.page) || 1, onChange, onPage, requestKey: JSON.stringify(apiParams) };
 }

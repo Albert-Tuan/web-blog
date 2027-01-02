@@ -15,7 +15,7 @@ const SORTS = [
 ];
 
 function Blog() {
-  const { query, onChange, onPage, requestKey } = useUrlQuery(ALLOWED, 'publishedAt|desc');
+  const { query, page, onChange, onPage, requestKey } = useUrlQuery(ALLOWED, 'publishedAt|desc');
   const [data, setData] = useState(null);
   const [categories, setCategories] = useState([]);
   const [error, setError] = useState('');
@@ -109,7 +109,7 @@ function Blog() {
           </div>
 
           <Pagination
-            page={data?.page}
+            page={page}
             pageSize={data?.pageSize}
             totalItems={data?.totalItems}
             totalPages={data?.totalPages}

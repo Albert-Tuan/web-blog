@@ -49,9 +49,11 @@ async function stopChild({ child, exited }) {
 /// </summary>
 export async function startServers() {
   const temporary = await mkdtemp(path.join(tmpdir(), 'identity-ui-'));
-  const { openSync } = await import('node:fs');
-  const logFd = openSync('/tmp/tv1-repair/api-e2e.log', 'a');
-  const providerFd = openSync('/tmp/tv1-repair/provider-e2e.log', 'w');
+  const { openSync, mkdirSync } = await import('node:fs');
+  const logDir = path.join(tmpdir(), 'tv1-repair');
+  mkdirSync(logDir, { recursive: true });
+  const logFd = openSync(path.join(logDir, 'api-e2e.log'), 'a');
+  const providerFd = openSync(path.join(logDir, 'provider-e2e.log'), 'w');
   const processes = [];
   const stop = async () => {
     await Promise.allSettled(processes.map(stopChild));
@@ -210,7 +212,7 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react(), {
     name: 'react-dedupe-for-e2e',
-    config() { return { resolve: { alias: { react: '${root}/node_modules/react' } } }; },
+    config() { return { resolve: { alias: { react: '${root.replaceAll('\\', '/')}/node_modules/react' } } }; },
   }, {
     name: 'google-callback-bridge',
     configureServer(server) {
@@ -228,7 +230,7 @@ export default defineConfig({
   server: { port: ${webPort}, strictPort: true, watch: { ignored: ['**/vite.e2e.config.mjs'] }, proxy: { '/api': { target: '${api}', changeOrigin: false } } },
 });
 `);
-    const viteLogFd = openSync('/tmp/tv1-repair/vite-e2e.log', 'a');
+    const viteLogFd = openSync(path.join(logDir, 'vite-e2e.log'), 'a');
     processes.push(start(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--config', viteConfig, '--bypass-lock', '--host', '127.0.0.1', '--port', `${webPort}`, '--strictPort'], {
       cwd: root, stdio: ['ignore', viteLogFd, viteLogFd], env: { ...process.env, VITE_API_BASE_URL: `${api}/api` },
     }));

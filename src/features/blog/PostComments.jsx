@@ -32,7 +32,7 @@ export default function PostComments({ postId }) {
   const [actionError, setActionError] = useState('');
 
   // Dùng query URL thông qua useUrlQuery chuẩn (prefix chung hay trực tiếp với param chuẩn của bình luận).
-  const { query, apiParams, onChange, onPage } = useUrlQuery(
+  const { query, apiParams, page, onChange, onPage } = useUrlQuery(
     ['search', 'fromDate', 'mine', 'sortBy', 'sortOrder', 'page', 'pageSize'],
     'createdAt|desc',
   );
@@ -216,7 +216,7 @@ export default function PostComments({ postId }) {
         </ul>
 
         <Pagination
-          page={data?.page}
+          page={page}
           pageSize={data?.pageSize}
           totalItems={data?.totalItems}
           totalPages={data?.totalPages}
