@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { categoriesApi, formatDateTime, formatPostDate, postsApi } from '../../api/posts';
+import { categoriesApi, formatDateTime, formatPostDate, formatPublicAuthor, postsApi } from '../../api/posts';
 import { apiError } from '../../api/client';
 import { useUrlQuery } from '../../hooks/useUrlQuery';
 import { AsyncState, ConfirmDialog, ListToolbar, Pagination } from '../../shared';
@@ -167,7 +167,7 @@ export default function AdminPostsPage() {
                     <strong>{post.title}</strong>
                     {post.tags?.length > 0 && <div className="post-meta">{post.tags.join(', ')}</div>}
                   </td>
-                  <td>{post.author}</td>
+                  <td>{formatPublicAuthor(post.author, post.authorId)}</td>
                   <td>{post.categoryName}</td>
                   <td><span className="dd-badge dd-badge-muted">{post.status}</span></td>
                   <td>{post.isPremium ? <span className="dd-badge dd-badge-premium">Premium</span> : 'Miễn phí'}</td>

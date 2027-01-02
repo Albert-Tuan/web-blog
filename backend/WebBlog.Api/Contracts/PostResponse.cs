@@ -1,6 +1,6 @@
 namespace WebBlog.Api.Contracts;
 
-/// <summary>Thẻ bài viết trên danh sách: không chứa content, canReadFull hay các cột Search*.</summary>
+/// <summary>Thẻ bài viết trên danh sách: không chứa content, canReadFull hay các cột Search*; Author luôn là tên công khai.</summary>
 public sealed record PostCardResponse(
     int Id,
     string Title,
@@ -19,7 +19,7 @@ public sealed record PostCardResponse(
     bool CanEdit,
     bool CanDelete);
 
-/// <summary>Chi tiết bài viết (PostDetail): bổ sung content nullable và canReadFull.</summary>
+/// <summary>Chi tiết bài viết (PostDetail): bổ sung content nullable và canReadFull; Author luôn là tên công khai.</summary>
 public sealed record PostResponse(
     int Id,
     string Title,

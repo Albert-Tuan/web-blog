@@ -71,16 +71,7 @@ export default function Header() {
 
       <nav id={navId} className={`navbar${menuOpen ? ' is-open' : ''}`} aria-label="Điều hướng chính">
         <div className="container">
-          <button
-            type="button"
-            className="dd-nav-toggle"
-            aria-expanded={menuOpen}
-            aria-controls="dd-main-nav"
-            onClick={() => setMenuOpen(open => !open)}
-          >
-            {menuOpen ? '✕ Đóng menu' : '☰ Menu'}
-          </button>
-          <ul id="dd-main-nav" className={`nav-list ${menuOpen ? 'is-open' : ''}`}>
+          <ul className="nav-list">
             {mainLinks.map(route => (
               <li key={route.path}>
                 <Link to={route.path} onClick={closeOnLink}

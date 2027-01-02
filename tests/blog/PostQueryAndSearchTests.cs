@@ -6,6 +6,7 @@ using WebBlog.Api.Models;
 using WebBlog.Api.Modules.Blog.Contracts;
 using WebBlog.Api.Modules.Blog.Models;
 using WebBlog.Api.Modules.Blog.Services;
+using WebBlog.Api.Modules.Identity.Models;
 using WebBlog.Api.Shared;
 
 namespace BlogModule.Tests;
@@ -156,8 +157,8 @@ public sealed class PostQueryAndSearchTests
         var search101 = await user101.GetFromJsonAsync<PageResult<PostCardResponse>>("/api/posts?search=KMP");
         Assert.Equal(0, search101!.TotalItems);
 
-        // User 102 (có gói tới 2027-01-20T00:00:00Z): đặt Clock trước khi login để cookie/phiên hợp lệ qua mốc kiểm tra.
-        host.Clock.UtcNowValue = new DateTime(2027, 1, 19, 23, 59, 59, DateTimeKind.Utc);
+        // User 102 (có gói tới 2030-01-20T00:00:00Z): đặt Clock trước khi login để cookie/phiên hợp lệ qua mốc kiểm tra.
+        host.Clock.UtcNowValue = new DateTime(2030, 1, 19, 23, 59, 59, DateTimeKind.Utc);
         using var user102 = await host.CreateLoggedInClientAsync("binh@example.test");
         var beforeExpiry = await user102.GetFromJsonAsync<PostResponse>($"/api/posts/{premiumPostId}");
         Assert.True(beforeExpiry!.CanReadFull);
@@ -165,8 +166,8 @@ public sealed class PostQueryAndSearchTests
         var search102Before = await user102.GetFromJsonAsync<PageResult<PostCardResponse>>("/api/posts?search=KMP");
         Assert.Equal(1, search102Before!.TotalItems);
 
-        // Đúng thời điểm hết hạn (2027-01-20T00:00:00Z): chỉ còn preview.
-        host.Clock.UtcNowValue = new DateTime(2027, 1, 20, 0, 0, 0, DateTimeKind.Utc);
+        // Đúng thời điểm hết hạn (2030-01-20T00:00:00Z): chỉ còn preview.
+        host.Clock.UtcNowValue = new DateTime(2030, 1, 20, 0, 0, 0, DateTimeKind.Utc);
         var atExpiry = await user102.GetFromJsonAsync<PostResponse>($"/api/posts/{premiumPostId}");
         Assert.False(atExpiry!.CanReadFull);
         Assert.Null(atExpiry.Content);
@@ -187,5 +188,140 @@ public sealed class PostQueryAndSearchTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failRes.StatusCode);
         var failSearch = await user101Fresh.GetAsync("/api/posts?search=KMP");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failSearch.StatusCode);
+    }
+
+    [Fact]
+    public async Task QA04_Legacy_email_author_is_never_exposed_and_snapshots_follow_rename()
+    {
+        using var host = new BlogHost().CreateSchema();
+        await host.SeedStandardUsersAsync();
+        var html = new BlogHtmlService();
+
+        int legacyOwnedId, legacyDeletedId, legacyNoId;
+        await using (var db = host.OpenDb())
+        {
+            var now = BlogHost.DefaultUtc;
+            db.Users.Add(new AppUser
+            {
+                Id = 103,
+                Email = "deleted103@example.test",
+                NormalizedEmail = "DELETED103@EXAMPLE.TEST",
+                DisplayName = "Ẩn Danh",
+                SearchText = "AN DANH DELETED103@EXAMPLE.TEST",
+                RoleId = Role.UserId,
+                IsActive = false,
+                EmailConfirmed = true,
+                DeletedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now,
+                Version = 1,
+            });
+
+            Post MakeLegacy(string title, string author, int? authorId, DateTime publishedAt) => new()
+            {
+                Title = title,
+                Excerpt = "Tóm tắt",
+                Content = "<p>Nội dung legacy</p>",
+                Author = author,
+                AuthorId = authorId,
+                CategoryId = 1,
+                Status = PostStatus.Published,
+                PublishedAt = publishedAt,
+                UpdatedAt = publishedAt,
+                Version = 1,
+                SearchTitle = SearchKey.From(title),
+                SearchExcerpt = SearchKey.From("Tóm tắt"),
+                SearchContent = SearchKey.From(html.ExtractPlainText("<p>Nội dung legacy</p>")),
+            };
+
+            var pOwned = MakeLegacy("Bài legacy có chủ", "an@example.test", 101, now);
+            var pDeleted = MakeLegacy("Bài legacy chủ đã xóa", "deleted103@example.test", 103, now.AddMinutes(-1));
+            var pOrphan = MakeLegacy("Bài legacy mất chủ", "orphan@example.test", null, now.AddMinutes(-2));
+            db.Posts.AddRange(pOwned, pDeleted, pOrphan);
+            await db.SaveChangesAsync();
+
+            legacyOwnedId = pOwned.Id;
+            legacyDeletedId = pDeleted.Id;
+            legacyNoId = pOrphan.Id;
+        }
+
+        using var guest = host.CreateHttpsClient();
+        using var an = await host.CreateLoggedInClientAsync("an@example.test");
+        using var binh = await host.CreateLoggedInClientAsync("binh@example.test");
+
+        // 1) Guest gọi API danh sách & chi tiết khi DB chưa backfill: không bao giờ lộ email, seed gốc vẫn đủ 8 bài.
+        var listRaw = await guest.GetStringAsync("/api/posts?page=1&pageSize=20");
+        Assert.DoesNotContain("@", listRaw);
+        var page = JsonSerializer.Deserialize<PageResult<PostCardResponse>>(listRaw,
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        Assert.Equal(11, page.TotalItems); // 8 seed + 3 legacy
+        Assert.Equal("An", page.Items.Single(p => p.Id == legacyOwnedId).Author);
+        Assert.Equal(101, page.Items.Single(p => p.Id == legacyOwnedId).AuthorId);
+        Assert.Equal("Thành viên 103", page.Items.Single(p => p.Id == legacyDeletedId).Author);
+        Assert.Equal("Thành viên", page.Items.Single(p => p.Id == legacyNoId).Author);
+
+        var detailOwned = await guest.GetFromJsonAsync<PostResponse>($"/api/posts/{legacyOwnedId}");
+        var detailDeleted = await guest.GetFromJsonAsync<PostResponse>($"/api/posts/{legacyDeletedId}");
+        var detailOrphan = await guest.GetFromJsonAsync<PostResponse>($"/api/posts/{legacyNoId}");
+        Assert.Equal("An", detailOwned!.Author);
+        Assert.Equal("Thành viên 103", detailDeleted!.Author);
+        Assert.Equal("Thành viên", detailOrphan!.Author);
+
+        // 2) An tạo bài viết trước khi đổi tên -> snapshot giữ "An"; sau khi đổi DisplayName -> bài mới mang tên mới, bài cũ giữ nguyên "An".
+        var beforeRenameRes = await BlogHost.SendCsrfAsync(an, HttpMethod.Post, "/api/posts", new
+        {
+            title = "Bài trước khi đổi tên",
+            excerpt = "e1",
+            content = "<p>c1</p>",
+            categoryId = 1,
+            tags = Array.Empty<string>(),
+            status = "Published"
+        });
+        Assert.Equal(HttpStatusCode.Created, beforeRenameRes.StatusCode);
+        var oldPost = (await beforeRenameRes.Content.ReadFromJsonAsync<PostResponse>())!;
+        Assert.Equal("An", oldPost.Author);
+
+        var profile = (await an.GetFromJsonAsync<ProfileResponse>("/api/me/profile"))!;
+        var renameRes = await BlogHost.SendCsrfAsync(an, HttpMethod.Put, "/api/me/profile", new
+        {
+            displayName = "An Nguyễn",
+            version = profile.Version
+        });
+        Assert.Equal(HttpStatusCode.OK, renameRes.StatusCode);
+
+        var afterRenameRes = await BlogHost.SendCsrfAsync(an, HttpMethod.Post, "/api/posts", new
+        {
+            title = "Bài sau khi đổi tên",
+            excerpt = "e2",
+            content = "<p>c2</p>",
+            categoryId = 1,
+            tags = Array.Empty<string>(),
+            status = "Published"
+        });
+        Assert.Equal(HttpStatusCode.Created, afterRenameRes.StatusCode);
+        var newPost = (await afterRenameRes.Content.ReadFromJsonAsync<PostResponse>())!;
+        Assert.Equal("An Nguyễn", newPost.Author);
+
+        var oldPostGuest = await guest.GetFromJsonAsync<PostResponse>($"/api/posts/{oldPost.Id}");
+        var newPostGuest = await guest.GetFromJsonAsync<PostResponse>($"/api/posts/{newPost.Id}");
+        var legacyAfterRenameGuest = await guest.GetFromJsonAsync<PostResponse>($"/api/posts/{legacyOwnedId}");
+        Assert.Equal("An", oldPostGuest!.Author);
+        Assert.Equal("An Nguyễn", newPostGuest!.Author);
+        Assert.Equal("An Nguyễn", legacyAfterRenameGuest!.Author);
+
+        // 3) Ownership luôn theo AuthorId: An sửa được bài legacy & bài cũ, Bình bị 403.
+        Assert.Equal(HttpStatusCode.Forbidden, (await BlogHost.SendCsrfAsync(binh, HttpMethod.Put, $"/api/posts/{legacyOwnedId}", new
+        {
+            title = "Hack", excerpt = "e", content = "<p>c</p>", categoryId = 1, tags = Array.Empty<string>(), status = "Published", version = 1
+        })).StatusCode);
+        var ownerEdit = await BlogHost.SendCsrfAsync(an, HttpMethod.Put, $"/api/posts/{legacyOwnedId}", new
+        {
+            title = "Bài legacy đã cập nhật", excerpt = "Tóm tắt mới", content = "<p>Nội dung mới</p>",
+            categoryId = 1, tags = Array.Empty<string>(), status = "Published", version = 1
+        });
+        Assert.Equal(HttpStatusCode.OK, ownerEdit.StatusCode);
+        var edited = (await ownerEdit.Content.ReadFromJsonAsync<PostResponse>())!;
+        Assert.Equal(101, edited.AuthorId);
+        Assert.DoesNotContain("@", edited.Author);
     }
 }

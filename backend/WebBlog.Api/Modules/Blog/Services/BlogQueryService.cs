@@ -222,14 +222,20 @@ public sealed class BlogQueryService(BlogDbContext db, BlogPermissionService per
             .ToListAsync(ct);
 
         var tagsByPost = await LoadTagsForPostsAsync(rows.Select(r => r.Id).ToArray(), ct);
+        var fallbackAuthors = await BlogAuthorName.LoadFallbackDisplayNamesAsync(
+            db, rows.Select(r => ((string?)r.Author, r.AuthorId)), ct);
 
         var items = rows.Select(r =>
         {
             var canMutate = adminContext
                 ? actor.IsAdmin
                 : actor.IsAdmin || (actor.Id is int aid && r.AuthorId == aid && !r.IsPremium && r.Status != PostStatus.Hidden);
+            var publicAuthor = BlogAuthorName.Resolve(
+                r.Author,
+                r.AuthorId,
+                r.AuthorId is int authorId ? fallbackAuthors.GetValueOrDefault(authorId) : null);
             return new PostCardResponse(
-                r.Id, r.Title, r.Excerpt, r.Author, r.AuthorId,
+                r.Id, r.Title, r.Excerpt, publicAuthor, r.AuthorId,
                 r.CategoryId, r.CategoryName, tagsByPost.GetValueOrDefault(r.Id, []),
                 r.ThumbnailUrl, r.PublishedAt, r.UpdatedAt, r.Status, r.IsPremium, r.Version,
                 canMutate, canMutate);
@@ -254,10 +260,11 @@ public sealed class BlogQueryService(BlogDbContext db, BlogPermissionService per
             .SingleOrDefaultAsync(ct) ?? Category.UncategorizedName;
 
         var tags = await LoadTagsForPostAsync(post.Id, ct);
+        var publicAuthor = await BlogAuthorName.ResolveAsync(db, post.Author, post.AuthorId, ct);
         var canMutate = BlogPermissionService.CanEditPost(post, actor, adminScope);
 
         return new PostResponse(
-            post.Id, post.Title, post.Excerpt, post.Author, post.AuthorId,
+            post.Id, post.Title, post.Excerpt, publicAuthor, post.AuthorId,
             post.CategoryId, categoryName, tags, post.ThumbnailUrl,
             post.PublishedAt, post.UpdatedAt, post.Status, post.IsPremium, post.Version,
             canMutate, canMutate, post.Content, CanReadFull: true);
@@ -280,10 +287,11 @@ public sealed class BlogQueryService(BlogDbContext db, BlogPermissionService per
             .SingleOrDefaultAsync(ct) ?? Category.UncategorizedName;
 
         var tags = await LoadTagsForPostAsync(post.Id, ct);
+        var publicAuthor = await BlogAuthorName.ResolveAsync(db, post.Author, post.AuthorId, ct);
         var canMutate = BlogPermissionService.CanEditPost(post, actor);
 
         return BlogResult<PostResponse>.Ok(new PostResponse(
-            post.Id, post.Title, post.Excerpt, post.Author, post.AuthorId,
+            post.Id, post.Title, post.Excerpt, publicAuthor, post.AuthorId,
             post.CategoryId, categoryName, tags, post.ThumbnailUrl,
             post.PublishedAt, post.UpdatedAt, post.Status, post.IsPremium, post.Version,
             canMutate, canMutate, canReadFull ? post.Content : null, canReadFull));
@@ -440,11 +448,15 @@ public sealed class BlogQueryService(BlogDbContext db, BlogPermissionService per
             .Take(q.PageSize)
             .ToListAsync(ct);
 
+        var fallbackAuthors = await BlogAuthorName.LoadFallbackDisplayNamesAsync(
+            db, rows.Select(c => ((string?)c.AuthorName, (int?)c.UserId)), ct);
+
         var items = rows.Select(c =>
         {
             var isOwner = actor.Id is int aid && c.UserId == aid;
+            var publicAuthorName = BlogAuthorName.Resolve(c.AuthorName, c.UserId, fallbackAuthors.GetValueOrDefault(c.UserId));
             return new CommentDto(
-                c.Id, c.PostId, c.AuthorName, c.Body, c.CreatedAt, c.UpdatedAt, c.Version,
+                c.Id, c.PostId, publicAuthorName, c.Body, c.CreatedAt, c.UpdatedAt, c.Version,
                 CanEdit: isOwner,
                 CanDelete: isOwner || actor.IsAdmin);
         }).ToList();

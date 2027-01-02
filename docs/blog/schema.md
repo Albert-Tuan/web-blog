@@ -78,7 +78,7 @@ Tài liệu này mô tả chi tiết thay đổi schema của module Blog (TV2) 
      - Nếu gặp JSON lỗi, phần tử không phải chuỗi, thẻ rỗng/>40 ký tự hoặc >10 thẻ khác nhau → ném lỗi kèm `PostId` và dừng ngay.
      - Nếu bài đã có `PostTags` khớp hệt thứ tự & khóa chuẩn → bỏ qua an toàn (idempotent); nếu khác → dừng để đối chiếu, không ghi đè âm thầm.
    - Chạy backfill chuẩn hóa `Posts` và `Comments` theo lô 100 dòng:
-     - Đổi `Author` chứa `@` sang `"Thành viên {AuthorId}"` hoặc `"Ban biên tập"` (chỉ 1 lần).
+     - Đổi `Author` chứa `@` hoặc rỗng sang `DisplayName` của `AuthorId` nếu còn hợp lệ, nếu không mới dùng `"Thành viên {AuthorId}"` hoặc `"Thành viên"` (chỉ 1 lần, giữ nguyên snapshot công khai sẵn có).
      - Lọc HTML cũ một lần qua `BlogHtmlService` nếu có thẻ/thuộc tính ngoài allowlist.
      - Đồng bộ `SearchTitle`, `SearchExcerpt`, `SearchContent`, `SearchBody`. Không tăng `Version`, không sửa `UpdatedAt` hoặc `PublishedAt`.
    - Chạy lại `--task backfill` lần thứ 2 cho kết quả **0 UPDATE**.

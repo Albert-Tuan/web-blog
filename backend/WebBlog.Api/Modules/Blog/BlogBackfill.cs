@@ -203,13 +203,17 @@ public static class BlogBackfill
             if (batch.Count == 0) break;
             lastId = batch[^1].Id;
 
+            var fallbackNames = await BlogAuthorName.LoadFallbackDisplayNamesAsync(
+                db, batch.Select(p => ((string?)p.Author, p.AuthorId)), ct);
+
             var batchChanged = false;
             foreach (var post in batch)
             {
                 var rowChanged = false;
-                if (post.Author.Contains('@', StringComparison.Ordinal))
+                if (BlogAuthorName.IsMissingOrEmail(post.Author))
                 {
-                    post.Author = post.AuthorId is int aid ? $"Thành viên {aid}" : "Ban biên tập";
+                    var displayName = post.AuthorId is int aid ? fallbackNames.GetValueOrDefault(aid) : null;
+                    post.Author = BlogAuthorName.Resolve(post.Author, post.AuthorId, displayName);
                     rowChanged = true;
                 }
 

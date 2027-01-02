@@ -29,7 +29,7 @@ public sealed class TestPremiumReader : IPremiumReader
 {
     public Func<int, DateTime, CancellationToken, Task<DateTime?>> Handler { get; set; } =
         (userId, _, _) => Task.FromResult<DateTime?>(
-            userId == 102 ? new DateTime(2027, 1, 20, 0, 0, 0, DateTimeKind.Utc) : null);
+            userId == 102 ? new DateTime(2030, 1, 20, 0, 0, 0, DateTimeKind.Utc) : null);
 
     public int CallCount { get; private set; }
 

@@ -50,7 +50,6 @@ public sealed class BlogWriteService(
         if (validationFailure is not null) return BlogResult<PostResponse>.Fail(validationFailure);
 
         var now = NowUtc;
-        var authorName = string.IsNullOrWhiteSpace(actor.DisplayName) ? $"Thành viên {actorId}" : actor.DisplayName.Trim();
 
         return await tx.RunAsync(async (db, token) =>
         {
@@ -59,6 +58,8 @@ public sealed class BlogWriteService(
             {
                 return BlogResult<PostResponse>.Fail(ValidationError("categoryId", "Danh mục không tồn tại."));
             }
+
+            var authorName = await BlogAuthorName.ResolveAsync(db, actor.DisplayName, actorId, token);
 
             var post = new Post
             {
@@ -326,7 +327,6 @@ public sealed class BlogWriteService(
             return BlogResult<CommentDto>.Fail(ValidationError("body", "Nội dung bình luận phải từ 1 đến 2000 ký tự."));
 
         var now = NowUtc;
-        var authorName = string.IsNullOrWhiteSpace(actor.DisplayName) ? $"Thành viên {userId}" : actor.DisplayName.Trim();
 
         return await tx.RunAsync(async (db, token) =>
         {
@@ -334,6 +334,8 @@ public sealed class BlogWriteService(
                 .AnyAsync(p => p.Id == postId && p.DeletedAt == null && p.Status == PostStatus.Published, token);
             if (!postExists)
                 return BlogResult<CommentDto>.Fail(new(BlogErrorKind.NotFound, "not_found", "Không tìm thấy bài viết."));
+
+            var authorName = await BlogAuthorName.ResolveAsync(db, actor.DisplayName, userId, token);
 
             var comment = new Comment
             {
@@ -633,15 +635,20 @@ public sealed class BlogWriteService(
             .OrderBy(pt => pt.Position)
             .Select(pt => pt.Tag!.Name)
             .ToListAsync(ct);
-        return ToDetail(post, categoryName, tags, actor, adminContext);
+        var publicAuthor = await BlogAuthorName.ResolveAsync(db, post.Author, post.AuthorId, ct);
+        return ToDetail(post, publicAuthor, categoryName, tags, actor, adminContext);
     }
 
     private static PostResponse ToDetail(
-        Post post, string categoryName, IReadOnlyList<string> tags, Actor actor, bool adminContext)
+        Post post, string categoryName, IReadOnlyList<string> tags, Actor actor, bool adminContext) =>
+        ToDetail(post, BlogAuthorName.Resolve(post.Author, post.AuthorId, null), categoryName, tags, actor, adminContext);
+
+    private static PostResponse ToDetail(
+        Post post, string publicAuthor, string categoryName, IReadOnlyList<string> tags, Actor actor, bool adminContext)
     {
         var canMutate = BlogPermissionService.CanEditPost(post, actor, adminContext);
         return new PostResponse(
-            post.Id, post.Title, post.Excerpt, post.Author, post.AuthorId,
+            post.Id, post.Title, post.Excerpt, publicAuthor, post.AuthorId,
             post.CategoryId, categoryName, tags, post.ThumbnailUrl,
             post.PublishedAt, post.UpdatedAt, post.Status, post.IsPremium, post.Version,
             canMutate, canMutate, post.Content, CanReadFull: true);
