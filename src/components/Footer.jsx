@@ -10,7 +10,7 @@ export default function Footer() {
             <p className="footer-logo"><LogoIcon /> DevDiary</p>
             <p>Nhật ký học lập trình — nơi ghi lại bài học thực tế, lỗi thường gặp và kinh nghiệm triển khai dự án cùng nhau.</p>
           </div>
-          <nav aria-label="Về DevDiary">
+          <nav aria-label="Khám phá DevDiary">
             <h2>Khám phá</h2>
             <ul>
               <li><Link to="/about">Giới thiệu</Link></li>
@@ -18,7 +18,7 @@ export default function Footer() {
               <li><Link to="/privacy">Chính sách riêng tư</Link></li>
             </ul>
           </nav>
-          <nav aria-label="Nội dung">
+          <nav aria-label="Chuyên mục chân trang">
             <h2>Nội dung</h2>
             <ul>
               <li><Link to="/blog">Bài viết</Link></li>
