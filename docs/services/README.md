@@ -146,16 +146,15 @@ Danh sách đơn dùng chung `ListQuery` với liên hệ; sắp xếp theo `cre
 | Kết nối VNPAY | `Services/VnpayGateway.cs` (đổi cổng: viết class khác theo `IPaymentGateway`) |
 | Trang | `PremiumPage`, `PaymentResultPage`, `AccountPaymentsPage`, `AdminPaymentsPage`, `DashboardPage` |
 | Dùng lại giữa các trang | `useListPage`, `useApiData`, `ListPage`, `Dialog` |
+| Hồ sơ thành viên | mảng `MEMBERS` trong `src/pages/About.jsx` |
 
 Triển khai và lịch trình còn lại: [docs/release/README.md](../release/README.md).
 
 ## Chưa làm
 
-- `/about` chưa có hồ sơ ba thành viên: chờ thông tin thật của từng người.
-- Email và GitHub ở cuối trang `/contact` vẫn là nội dung cũ, chờ nhóm xác nhận.
-- Thanh toán mới kiểm bằng khóa thử và IPN tự ký theo tài liệu VNPAY. **Chưa xác minh với cổng sandbox thật**, vì VNPAY chỉ gọi được IPN tới địa chỉ HTTPS công khai.
+- Nhóm chưa có email công khai; trang `/contact` dùng form và link GitHub của dự án.
+- Đã thanh toán thử qua VNPAY sandbox thật ngày 02/01/2027; chưa dùng tiền thật.
 - Chưa tự truy vấn đối soát (querydr). Đơn cần kiểm tra được ghi log "Cần đối chiếu đơn …"; tra mã đơn trên trang merchant.
-- Gửi mail chưa thử với SMTP thật.
 
 ## Lệnh kiểm
 

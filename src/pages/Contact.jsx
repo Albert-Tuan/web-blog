@@ -84,10 +84,7 @@ function Contact() {
         <div className="about-content text-center fade-in" style={{ marginTop: '2rem' }}>
           <h2>Hoặc liên hệ qua</h2>
           <p>
-            📧 Email: <a href="mailto:albert.tuan@email.com">albert.tuan@email.com</a>
-          </p>
-          <p>
-            💻 GitHub: <a href="https://github.com/Albert-Tuan" target="_blank" rel="noopener noreferrer">github.com/Albert-Tuan</a>
+            💻 GitHub: <a href="https://github.com/Albert-Tuan/web-blog" target="_blank" rel="noopener noreferrer">github.com/Albert-Tuan/web-blog</a>
           </p>
         </div>
       </div>
