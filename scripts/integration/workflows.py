@@ -17,16 +17,16 @@ def workflows(client, token, admin_email, password, alice, bob, other, post_id, 
     assert fields.items() <= after.items()
     new, _ = alice.request('POST', '/api/posts', payload, expected=201)
     assert new['author'] == fields['displayName'] and new['authorId'] == before['id']
-    posts, _ = alice.request('GET', '/api/posts')
+    posts = alice.request('GET', '/api/posts')[0]['items']
     assert before['displayName'] != fields['displayName']
     for pid, name in [(post_id, before['displayName']), (new['id'], fields['displayName'])]:
         detail, _ = alice.request('GET', f'/api/posts/{pid}')
         listed = next(post for post in posts if post['id'] == pid)
-        assert listed == detail
+        assert listed.items() <= detail.items() and detail['canReadFull'] is True
         assert detail['authorId'] == before['id'] and detail['author'] == name != before['email']
-        bob.request('PUT', f'/api/posts/{pid}', payload, expected=403)
+        bob.request('PUT', f'/api/posts/{pid}', dict(payload, version=detail['version']), expected=403)
     print('REL-04 snapshot and ownership PASS')
-    alice.request('DELETE', f"/api/posts/{new['id']}", expected=204)
+    alice.request('DELETE', f"/api/posts/{new['id']}?version={new['version']}", expected=204)
     alice.request('POST', '/api/auth/logout', expected=204)
     alice.request('GET', '/api/auth/me', expected=401)
     login = dict(email=before['email'], password=password)
@@ -99,7 +99,24 @@ def workflows(client, token, admin_email, password, alice, bob, other, post_id, 
     bob.request('GET', '/api/auth/me', expected=401)
     counts(4, 1)
 
+    services(client, admin, alice)
     admin_delivery(client, admin, token, password, database, outbox)
+
+
+def services(client, admin, member):
+    """Các bảng của Services hoạt động trên database đã nâng cấp."""
+    guest = client()
+    form = dict(name='Khách', email='khach@example.test', subject='Góp ý', message='Nội dung góp ý đủ dài.')
+    sent, _ = guest.request('POST', '/api/contacts', form, expected=201)
+    contacts, _ = admin.request('GET', '/api/admin/contacts')
+    assert [c['id'] for c in contacts['items']] == [sent['id']]
+    plan, _ = guest.request('GET', '/api/premium/plan')
+    assert (plan['code'], plan['priceVnd'], plan['durationDays']) == ('DD30', 29000, 30)
+    member.request('GET', '/api/me/premium')
+    assert member.request('GET', '/api/me/payments')[0]['totalItems'] == 0
+    admin.request('GET', '/api/admin/dashboard')
+    member.request('GET', '/api/admin/dashboard', expected=403)
+    print('Services PASS')
 
 
 def admin_delivery(client, admin, token, password, database, outbox):

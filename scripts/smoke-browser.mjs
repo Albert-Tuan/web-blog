@@ -126,9 +126,10 @@ try {
   await page.goto(web + '/blog/new');
   await page.getByLabel('Tiêu đề').fill('Bài viết của Alice');
   await page.getByLabel('Tóm tắt').fill('Context + Axios + cookie');
-  await page.getByLabel('Nội dung (hỗ trợ HTML cơ bản)').fill('<h2>Nội dung an toàn</h2><img src="x" onerror="window.xssExecuted=true"><script>window.xssExecuted=true</script>');
-  await page.getByLabel('Tags (phân cách bằng dấu phẩy; tối đa 10 tag, 40 ký tự/tag)').fill('BrowserTest, React');
-  await page.getByRole('button', { name: 'Tạo bài viết', exact: true }).click();
+  await page.locator('textarea#content').fill('<h2>Nội dung an toàn</h2><img src="x" onerror="window.xssExecuted=true"><script>window.xssExecuted=true</script>');
+  await page.getByLabel(/^Thẻ/).fill('BrowserTest, React');
+  await page.getByLabel('Trạng thái bài viết').selectOption('Published');
+  await page.getByRole('button', { name: 'Lưu & xuất bản' }).click();
   await page.waitForURL(/\/blog\/\d+$/);
   const article = page.url();
   await page.getByRole('heading', { name: 'Nội dung an toàn' }).waitFor();
@@ -174,7 +175,8 @@ try {
   assert.equal(await other.getByRole('link', { name: 'Sửa bài viết', exact: true }).count(), 0);
   await other.goto(article + '/edit');
   await other.getByRole('alert').waitFor();
-  assert.match(await other.getByRole('alert').innerText(), /chỉ được sửa bài viết do mình tạo/);
+  // API không cho biết bài của người khác tồn tại nên trả 404.
+  assert.match(await other.getByRole('alert').innerText(), /Không tìm thấy|Not Found/);
   assert.equal(await other.locator('form').count(), 0);
 
   // Cross-tab logout invalidates Context in another tab, not just the visible account page.
@@ -211,11 +213,13 @@ try {
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await page.getByRole('heading', { name: 'Tài khoản của bạn' }).waitFor();
   await page.goto(article);
-  page.once('dialog', dialog => dialog.dismiss());
+  const confirm = page.getByRole('dialog');
   await page.getByRole('button', { name: 'Xóa bài viết', exact: true }).click();
+  await confirm.getByRole('button', { name: 'Hủy', exact: true }).click();
+  await confirm.waitFor({ state: 'hidden' });
   assert.equal(page.url(), article);
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Xóa bài viết', exact: true }).click();
+  await confirm.locator('.dd-btn-danger').click();
   await page.waitForURL(web + '/blog');
   await page.goto(article);
   await page.getByRole('alert').waitFor();

@@ -1,6 +1,6 @@
 # Services · Schema
 
-TV3 sinh migration một lần ở S5 sau khi ghép model của cả ba module. Tài liệu này mô tả phần Services để đối chiếu lúc đó.
+Các bảng này được tạo trong migration `DevDiaryV12`, xem [ghi chú S5](../release/migration-s5.md).
 
 ## Contacts (S1)
 

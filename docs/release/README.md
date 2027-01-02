@@ -8,13 +8,13 @@
 | S1 Trang Giới thiệu | Chờ | Họ tên, vai trò, mục tiêu và GitHub của ba thành viên; email chung |
 | S2 Premium, dashboard | Xong | – |
 | S3–S4 Thanh toán, lịch sử | Xong phần code | Thử với VNPAY sandbox thật sau khi có địa chỉ HTTPS |
-| S5 Migration `DevDiaryV12` | Đã thử trên bản ghép tạm, xem [ghi chú S5](migration-s5.md) | Module Blog của TV2 vào `develop` |
-| S5 Cập nhật `smoke-api.py` | Chờ | Migration và API bài viết mới của TV2 |
+| S5 Migration `DevDiaryV12` | Xong, xem [ghi chú S5](migration-s5.md) | – |
+| S5 Cập nhật `smoke-api.py` | Xong, kèm `smoke-browser.mjs` | – |
 | S6 Docker | Xong, đã thử trên máy cá nhân: HTTPS, F5, khởi động lại, sao lưu và khôi phục | – |
-| S6 Đưa lên máy chủ | Chờ | S5 xong, máy chủ Azure, tên miền, SMTP |
+| S6 Đưa lên máy chủ | Chờ | Máy chủ Azure, tên miền, SMTP |
 | Quay video | Chờ | Website chạy công khai |
 
-Identity của TV1 đã vào `develop` (PR #14, #16). Thứ tự còn lại: Services vào `develop` → TV2 ghép Blog → S5 migration → tạo máy chủ → deploy → thử VNPAY, mail, Google thật → quay video.
+Ba module đã ghép trong `develop` (PR #15, #16, #20). Thứ tự còn lại: tạo máy chủ → deploy → thử VNPAY, mail, Google thật → quay video.
 
 ## Sơ đồ
 
@@ -41,8 +41,6 @@ chmod 600 deploy/production.env
 Điền tên miền và bí mật vào hai file vừa chép. Không đưa hai file này lên Git.
 
 ## Chạy lần đầu
-
-> Bước `migrate` chỉ chạy được sau khi S5 có migration cho các bảng mới.
 
 ```bash
 docker compose config --quiet

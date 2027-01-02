@@ -38,6 +38,7 @@ Terminal 1, từ thư mục gốc:
 dotnet tool restore
 dotnet restore backend/WebBlog.Api
 dotnet ef database update --project backend/WebBlog.Api
+dotnet run --project backend/WebBlog.Api --launch-profile http -- --task backfill
 dotnet run --project backend/WebBlog.Api --launch-profile http
 ```
 
@@ -49,7 +50,7 @@ cp .env.example .env
 npm run dev
 ```
 
-> Các bảng Liên hệ, Premium và thanh toán chưa có migration (sinh ở bước S5), nên lệnh `dotnet ef database update` ở trên tạm thời báo lỗi. Cách chạy thử hiện nay: [docs/services/README.md](docs/services/README.md#chạy-thử-s1-trên-máy).
+> Lệnh `backfill` tạo thẻ và dữ liệu tìm kiếm cho bài mẫu. Lấy code mới có migration thì chạy lại `database update` và `backfill`, không cần xóa database cũ.
 
 Mở http://localhost:5173/blog. API: http://localhost:5080/api/posts.
 Đăng ký tại `/register`, đăng nhập tại `/login`, xem tài khoản/đăng xuất tại `/account`.
