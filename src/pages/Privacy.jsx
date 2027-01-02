@@ -6,7 +6,7 @@ function Privacy() {
     <main className="main-content">
       <div className="container">
         <section className="page-header">
-          <h1>🔒 Chính sách riêng tư</h1>
+          <h1>Chính sách riêng tư</h1>
           <p className="subtitle">Cập nhật ngày 02/01/2027</p>
         </section>
 

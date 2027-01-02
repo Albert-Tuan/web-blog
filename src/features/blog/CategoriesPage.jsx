@@ -48,7 +48,7 @@ export default function CategoriesPage() {
     <main className="main-content dd-blog-page">
       <div className="container">
         <section className="page-header">
-          <h1>📚 Danh mục bài viết</h1>
+          <h1>Danh mục bài viết</h1>
           <p className="subtitle">Chọn chủ đề để xem danh sách bài viết công khai tương ứng</p>
         </section>
 
