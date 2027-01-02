@@ -117,7 +117,7 @@ export default function PostComments({ postId }) {
 
   return (
     <section className="dd-comments-section" aria-label="Bình luận bài viết">
-      <h2>Bình luận</h2>
+      <h2>💬 Bình luận</h2>
 
       {isAuthenticated ? (
         <form className="post-editor" style={{ margin: '1rem 0' }} onSubmit={handleCreate}>
@@ -158,7 +158,7 @@ export default function PostComments({ postId }) {
           {data?.items.map(comment => (
             <li key={comment.id} className="dd-comment-item">
               <div className="dd-comment-meta">
-                <strong>{comment.authorName}</strong>
+                <strong>👤 {comment.authorName}</strong>
                 <span>{formatDateTime(comment.createdAt)} · v{comment.version}</span>
               </div>
 

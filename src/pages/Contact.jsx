@@ -53,7 +53,7 @@ function Contact() {
     <main className="main-content">
       <div className="container">
         <section className="page-header">
-          <h1>Liên hệ</h1>
+          <h1>✉️ Liên hệ</h1>
           <p className="subtitle">Hãy liên hệ với chúng tôi nếu bạn có câu hỏi hoặc muốn trò chuyện!</p>
         </section>
 

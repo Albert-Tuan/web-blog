@@ -42,7 +42,7 @@ export default function PremiumPage() {
     <main className="main-content">
       <div className="container">
         <section className="page-header">
-          <h1>Premium</h1>
+          <h1>⭐ Premium</h1>
           <p className="subtitle">Đọc trọn vẹn các bài viết chuyên sâu trên DevDiary.</p>
         </section>
 

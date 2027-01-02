@@ -49,7 +49,7 @@ function Tags() {
     <main className="main-content dd-blog-page">
       <div className="container">
         <section className="page-header">
-          <h1>Thẻ chủ đề (Tags)</h1>
+          <h1>🏷️ Thẻ chủ đề (Tags)</h1>
           <p className="subtitle">Chủ đề và số bài viết công khai thực tế trong cơ sở dữ liệu</p>
         </section>
 

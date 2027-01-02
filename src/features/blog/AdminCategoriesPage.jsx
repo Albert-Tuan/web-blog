@@ -108,7 +108,7 @@ export default function AdminCategoriesPage() {
             setDialog({ mode: 'create', item: null });
           }}
         >
-          Thêm danh mục
+          ＋ Thêm danh mục
         </button>
       </div>
 

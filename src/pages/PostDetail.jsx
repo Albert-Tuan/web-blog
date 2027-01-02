@@ -157,9 +157,9 @@ function PostDetail() {
             <h1>{post.title}</h1>
 
             <p className="post-meta">
-              {formatPostDate(post.publishedAt)}
+              <span>📅</span> {formatPostDate(post.publishedAt)}
               <span className="separator">•</span>
-              {formatPublicAuthor(post.author, post.authorId)}
+              <span>👤</span> {formatPublicAuthor(post.author, post.authorId)}
             </p>
 
             <div className="post-tags">
@@ -180,13 +180,13 @@ function PostDetail() {
           ) : (
             <section className="dd-premium-gate" aria-label="Bài viết chuyên sâu">
               <p className="post-excerpt">{post.excerpt}</p>
-              <h2>Nội dung dành cho thành viên Premium</h2>
+              <h2>🔒 Nội dung dành cho thành viên Premium</h2>
               <p>Bạn đang xem phần tóm tắt công khai. Hãy kích hoạt gói Premium để đọc toàn văn và tham gia bình luận.</p>
               <Link to="/premium" className="dd-btn dd-btn-primary">Nâng cấp gói Premium</Link>
             </section>
           )}
 
-          <hr className="dd-detail-divider" />
+          <hr style={{ margin: '2rem 0', border: 'none', borderTop: '1px dashed var(--outline-variant)' }} />
 
           {post.canReadFull ? (
             <PostComments postId={post.id} />

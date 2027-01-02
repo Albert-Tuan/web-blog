@@ -107,7 +107,6 @@ export default function AuthPage({ mode }) {
   if (status !== 'loading' && isAuthenticated && !registering) return <Navigate to={destination} replace />;
   return (
     <main className="main-content"><div className="container">
-      <div className="dd-auth-layout">
       <section className="auth-card">
         <h1>{registering ? 'Tạo tài khoản' : admin ? 'Đăng nhập quản trị' : 'Đăng nhập'}</h1>
         {pendingEmail || unconfirmedEmail ? <>
@@ -158,13 +157,6 @@ export default function AuthPage({ mode }) {
           </p>
         </>}
       </section>
-      <aside className="dd-auth-aside" aria-hidden="true">
-        <h2>Nhật ký học lập trình</h2>
-        <p>Ghi lại bài học thực tế, lỗi thường gặp và kinh nghiệm triển khai dự án — bền bỉ mỗi ngày.</p>
-        <div className="hero-notebook-lines"><span></span><span></span><span></span></div>
-        <div className="dd-auth-code"><span className="tok-k">const</span> nhatKy = <span className="tok-s">&quot;mỗi ngày một bài học&quot;</span>;</div>
-      </aside>
-      </div>
     </div></main>
   );
 }
