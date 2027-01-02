@@ -1,26 +1,37 @@
+using Microsoft.Extensions.Logging;
+using WebBlog.Api.Data;
+using WebBlog.Api.Modules.Blog.Services;
 using WebBlog.Api.Shared;
 
 namespace WebBlog.Api.Modules.Blog;
 
 /// <summary>
-/// Điểm nối của module Blog. Program gọi đúng một lần mỗi hàm Add/Map.
-/// B0 chỉ tạo hook và đăng ký IBlogStats; nghiệp vụ bài viết giữ ở controller cũ cho tới B1–B5.
+/// Điểm nối của module Blog. Program gọi đúng một lần mỗi hàm Add/Map và BackfillAsync khi chạy CLI.
 /// </summary>
 public static class BlogModule
 {
     public static void Add(WebApplicationBuilder builder)
     {
+        builder.Services.AddSingleton<BlogHtmlService>();
+        builder.Services.AddScoped<BlogImageService>();
+        builder.Services.AddScoped<BlogPermissionService>();
+        builder.Services.AddScoped<BlogQueryService>();
+        builder.Services.AddScoped<BlogWriteTransaction>();
+        builder.Services.AddScoped<BlogWriteService>();
         builder.Services.AddScoped<IBlogStats, BlogStats>();
     }
 
     public static void Map(WebApplication app)
     {
-        // B0: bài viết vẫn do PostsController/TagsController cũ phục vụ; MapControllers đã đăng ký chúng.
+        // Các controller của Blog (/api/posts, /api/me/posts, /api/admin/posts, /api/categories,
+        // /api/tags, /api/comments, /api/media/images) được MapControllers đăng ký qua Program.cs.
     }
 
-    /// <summary>
-    /// Backfill dữ liệu dẫn xuất của Blog. B0 chưa có cột dẫn xuất và cơ chế chuyển thẻ thuộc B1,
-    /// nên là no-op; khi cài phải chạy lại an toàn và không hạ quyền/xóa xác nhận/thu hồi phiên.
-    /// </summary>
-    public static Task BackfillAsync(IServiceProvider services, CancellationToken ct) => Task.CompletedTask;
+    public static async Task BackfillAsync(IServiceProvider services, CancellationToken ct)
+    {
+        var db = services.GetRequiredService<BlogDbContext>();
+        var html = services.GetRequiredService<BlogHtmlService>();
+        var logger = services.GetService<ILoggerFactory>()?.CreateLogger("WebBlog.Api.Modules.Blog.Backfill");
+        await BlogBackfill.RunAsync(db, html, logger, ct);
+    }
 }

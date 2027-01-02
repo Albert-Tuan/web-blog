@@ -53,7 +53,7 @@ public sealed class P12PreservationTests
                 db.Posts.Add(new Post
                 {
                     AuthorId = normal.Id, Author = "Thành viên", Title = "Bài", Excerpt = "e", Content = "c",
-                    PublishedAt = DateTime.UtcNow, Tags = []
+                    PublishedAt = DateTime.UtcNow, Status = "Published"
                 });
                 db.SaveChanges();
             }
@@ -104,7 +104,7 @@ public sealed class P12PreservationTests
         var sessions = await P11Db.QueryAsync(db, "SELECT Id,UserId,ExpiresAt FROM AuthSessions ORDER BY Id");
         var logins = await P11Db.QueryAsync(db, "SELECT Id,UserId,Provider,Subject,CreatedAt FROM ExternalLogins ORDER BY Id");
         var tokens = await P11Db.QueryAsync(db, "SELECT Id,UserId,TokenHash,ExpiresAt,UsedAt,RevokedAt,CreatedAt FROM EmailVerifications ORDER BY Id");
-        var posts = await P11Db.QueryAsync(db, "SELECT Id,AuthorId,Author,Title,Excerpt,Content,PublishedAt,Tags FROM Posts ORDER BY Id");
+        var posts = await P11Db.QueryAsync(db, "SELECT Id,AuthorId,Author,Title,Excerpt,Content,PublishedAt,CategoryId,Status,UpdatedAt,Version FROM Posts ORDER BY Id");
         var roles = await P11Db.QueryAsync(db, "SELECT Id,Code,Description,IsSystem FROM Roles ORDER BY Id");
         return string.Join("\n", new[] { users, sessions, logins, tokens, posts, roles }
             .SelectMany(table => table).Select(row => string.Join("|", row))).Split('\n');

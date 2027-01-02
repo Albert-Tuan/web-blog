@@ -1,12 +1,16 @@
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 
+// Windows chỉ có lệnh python và mặc định không đọc UTF-8.
+export const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
+process.env.PYTHONUTF8 = '1';
+
 /// <summary>
 /// Seed trực tiếp vào DB SQLite tạm của UI host bằng EF model (independent test schema),
 /// để kiểm thử các trạng thái biên mà UI không tạo được (admin, khóa, xóa mềm, stale_version).
 /// </summary>
 export function seedSql(database, statements) {
-  const result = spawnSync('python3', ['-c', `
+  const result = spawnSync(PYTHON, ['-c', `
 import sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
 c.executescript(sys.stdin.read())

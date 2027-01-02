@@ -1,21 +1,19 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using WebBlog.Api.Data;
+using WebBlog.Api.Modules.Blog.Contracts;
+using WebBlog.Api.Modules.Blog.Services;
+using WebBlog.Api.Shared;
 
 namespace WebBlog.Api.Controllers;
 
 [ApiController]
 [Route("api/tags")]
-public class TagsController(BlogDbContext db) : ControllerBase
+public class TagsController(BlogQueryService queries) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> GetAll(CancellationToken cancellationToken)
+    public async Task<ActionResult<PageResult<TagSummaryDto>>> GetAll(CancellationToken ct)
     {
-        var posts = await db.Posts.AsNoTracking().Select(p => p.Tags).ToListAsync(cancellationToken);
-        var tags = posts.SelectMany(tags => tags.Distinct(StringComparer.OrdinalIgnoreCase))
-            .GroupBy(tag => tag, StringComparer.OrdinalIgnoreCase)
-            .Select(group => new { Name = group.Key, Count = group.Count() })
-            .OrderByDescending(tag => tag.Count).ThenBy(tag => tag.Name);
-        return Ok(tags);
+        var query = BlogQueryService.ParseTags(Request.Query, out var bad);
+        if (query is null) return this.BadQueryResult(bad!);
+        return Ok(await queries.QueryTagsAsync(query, ct));
     }
 }

@@ -4,7 +4,7 @@
 import { test, expect } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
 import { startServers } from './host.js';
-import { seedSql, seedUser } from './helper.js';
+import { PYTHON, seedSql, seedUser } from './helper.js';
 
 let servers;
 const password = 'Browser test passphrase 2026!';
@@ -23,13 +23,13 @@ async function loginAsAdmin(page) {
 }
 
 function seedIfMissing(email, options) {
-  const check = spawnSync('python3', ['-c', `
+  const check = spawnSync(PYTHON, ['-c', `
 import sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
 print(c.execute('SELECT COUNT(*) FROM Users WHERE NormalizedEmail = ? AND DeletedAt IS NULL', (sys.argv[2].upper(),)).fetchone()[0])
 `, servers.database, email], { encoding: 'utf8' });
   if (check.stdout.trim() === '0') {
-    const deleted = spawnSync('python3', ['-c', `
+    const deleted = spawnSync(PYTHON, ['-c', `
 import sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
 print(c.execute('SELECT COUNT(*) FROM Users WHERE NormalizedEmail = ?', (sys.argv[2].upper(),)).fetchone()[0])

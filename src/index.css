@@ -1156,11 +1156,11 @@ a:hover {
 }
 .dd-layout-admin .navbar { background: var(--dd-primary); }
 
-/* UI-01: desktop >=1024px gom nhóm quản trị thành một dòng gọn */
+/* UI-01: desktop >=1024px menu gọn, dài quá thì xuống dòng */
 @media (min-width: 1024px) {
   .header-content { flex-wrap: wrap; }
   .navbar .container { max-width: var(--dd-content-max); }
-  .nav-list { gap: 2px; flex-wrap: nowrap; justify-content: center; }
+  .nav-list { gap: 2px; flex-wrap: wrap; justify-content: center; }
   .nav-list a { padding: var(--dd-space-1) 6px; white-space: nowrap; font-size: .72rem; letter-spacing: .02em; }
   .nav-divider { display: block; width: 1px; height: 22px; background: rgba(255,255,255,.4); margin: 0 4px; flex: 0 0 1px; }
 }

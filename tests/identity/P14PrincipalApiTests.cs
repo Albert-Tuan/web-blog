@@ -204,7 +204,7 @@ public sealed class P14PrincipalApiTests
         var actor = await host.ActorAsync();
 
         var create = await host.SendAsync(HttpMethod.Post, "/api/posts",
-            new { title = "Bài P14", excerpt = "e", content = "c", tags = Array.Empty<string>() });
+            new { title = "Bài P14", excerpt = "e", content = "c", tags = Array.Empty<string>(), status = "Published" });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
 
         // Response POST: AuthorId đúng tài khoản, Author là tên công khai, không phải email.
