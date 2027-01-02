@@ -38,7 +38,7 @@ export default function Account() {
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmation: '' });
   const [setupForm, setSetupForm] = useState({ newPassword: '', confirmation: '' });
   const [googleEnabled, setGoogleEnabled] = useState(false);
-  const [googleLink, setGoogleLink] = useState(null);
+  const [googleLink, setGoogleLink] = useState(undefined); // undefined: đang tải, null: tải lỗi
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const setupMode = params.get('setup') === '1';
@@ -190,14 +190,15 @@ export default function Account() {
         <div className="dd-google-box">
           <h2>Liên kết Google</h2>
           <p className="dd-google-status">
-            {googleLink?.linked ? 'Tài khoản đã liên kết với Google.' : 'Tài khoản chưa liên kết với Google.'}
+            {googleLink === undefined ? 'Đang tải trạng thái liên kết…'
+              : googleLink?.linked ? 'Tài khoản đã liên kết với Google.' : googleLink && 'Tài khoản chưa liên kết với Google.'}
           </p>
           {!googleEnabled
             ? <p>Google Login chưa được cấu hình trên máy chủ này.</p>
             : <div className="post-actions dd-google-actions">
                 {googleLink === null
                   ? <span role="status">Không tải được trạng thái liên kết Google.</span>
-                  : <>
+                  : googleLink && <>
                       {!googleLink.linked
                         ? <button type="button" disabled={busy} onClick={linkGoogle}>Liên kết Google</button>
                         : <button type="button" className="dd-btn dd-btn-ghost" disabled={busy || !googleLink.canUnlink} onClick={unlinkGoogle}>Gỡ liên kết Google</button>}

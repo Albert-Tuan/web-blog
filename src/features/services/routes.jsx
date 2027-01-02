@@ -18,6 +18,6 @@ export const routes = [
   { path: '/payment/result', Component: PaymentResultPage, access: 'public', layout: 'site', label: 'Kết quả thanh toán', nav: 'none', order: 61 },
   { path: '/account/payments', Component: AccountPaymentsPage, access: 'member', layout: 'site', label: 'Giao dịch', nav: 'account', order: 40 },
   { path: '/admin', Component: DashboardPage, access: 'admin', layout: 'admin', label: 'Tổng quan', nav: 'admin', order: 1 },
-  { path: '/admin/payments', Component: AdminPaymentsPage, access: 'admin', layout: 'admin', label: 'Giao dịch', nav: 'admin', order: 40 },
-  { path: '/admin/contacts', Component: AdminContactsPage, access: 'admin', layout: 'admin', label: 'Liên hệ', nav: 'admin', order: 41 },
+  { path: '/admin/payments', Component: AdminPaymentsPage, access: 'admin', layout: 'admin', label: 'Giao dịch', nav: 'admin', group: 'Dịch vụ', order: 40 },
+  { path: '/admin/contacts', Component: AdminContactsPage, access: 'admin', layout: 'admin', label: 'Liên hệ', nav: 'admin', group: 'Dịch vụ', order: 41 },
 ];

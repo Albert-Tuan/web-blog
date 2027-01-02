@@ -23,7 +23,7 @@ export default function DashboardPage() {
       <h1>Tổng quan</h1>
       <AsyncState loading={loading} error={error} onRetry={retry}>
         {data && (
-          <div className="services-cards">
+          <div className="services-cards dashboard-cards">
             <StatCard label="Người dùng hoạt động" value={data.activeUsers} to="/admin/users" linkText="Xem người dùng" />
             <StatCard label="Bài viết đã đăng" value={data.publishedPosts} to="/blog" linkText="Xem bài viết" />
             <StatCard label="Đơn đã thanh toán" value={data.paidOrders} to="/admin/payments?status=Paid" linkText="Xem giao dịch" />

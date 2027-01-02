@@ -16,7 +16,7 @@ export const routes = [
   { path: '/admin/login', Component: AuthRoute, access: 'public', layout: 'site', label: 'Đăng nhập quản trị', nav: 'none', order: 30 },
   { path: '/auth/complete', Component: GoogleCallbackBridge, access: 'public', layout: 'site', label: 'Hoàn tất Google', nav: 'none', order: 27 },
   { path: '/account', Component: Account, access: 'member', layout: 'site', label: 'Tài khoản', nav: 'account', order: 10 },
-  { path: '/admin/users', Component: AdminUsersPage, access: 'admin', layout: 'admin', label: 'Người dùng', nav: 'admin', order: 10 },
-  { path: '/admin/admins', Component: AdminUsersPage, onlyAdmin: true, access: 'admin', layout: 'admin', label: 'Admin', nav: 'admin', order: 11 },
-  { path: '/admin/roles', Component: AdminRolesPage, access: 'admin', layout: 'admin', label: 'Vai trò', nav: 'admin', order: 12 },
+  { path: '/admin/users', Component: AdminUsersPage, access: 'admin', layout: 'admin', label: 'Người dùng', nav: 'admin', group: 'Người dùng', order: 10 },
+  { path: '/admin/admins', Component: AdminUsersPage, onlyAdmin: true, access: 'admin', layout: 'admin', label: 'Admin', nav: 'admin', group: 'Người dùng', order: 11 },
+  { path: '/admin/roles', Component: AdminRolesPage, access: 'admin', layout: 'admin', label: 'Vai trò', nav: 'admin', group: 'Người dùng', order: 12 },
 ];

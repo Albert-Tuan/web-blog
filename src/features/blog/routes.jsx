@@ -22,7 +22,7 @@ export const routes = [
   { path: '/blog/new', Component: PostEditor, access: 'member', layout: 'site', label: 'Viết bài', nav: 'account', order: 20 },
   { path: '/blog/:id/edit', Component: PostEditor, access: 'member', layout: 'site', label: 'Sửa bài', nav: 'none', order: 21 },
   { path: '/account/posts', Component: AccountPostsPage, access: 'member', layout: 'site', label: 'Bài viết của tôi', nav: 'account', order: 30 },
-  { path: '/admin/posts', Component: AdminPostsPage, access: 'admin', layout: 'admin', label: 'Bài viết', nav: 'admin', order: 30 },
-  { path: '/admin/categories', Component: AdminCategoriesPage, access: 'admin', layout: 'admin', label: 'Danh mục', nav: 'admin', order: 31 },
-  { path: '/admin/comments', Component: AdminCommentsPage, access: 'admin', layout: 'admin', label: 'Bình luận', nav: 'admin', order: 32 },
+  { path: '/admin/posts', Component: AdminPostsPage, access: 'admin', layout: 'admin', label: 'Bài viết', nav: 'admin', group: 'Nội dung', order: 30 },
+  { path: '/admin/categories', Component: AdminCategoriesPage, access: 'admin', layout: 'admin', label: 'Danh mục', nav: 'admin', group: 'Nội dung', order: 31 },
+  { path: '/admin/comments', Component: AdminCommentsPage, access: 'admin', layout: 'admin', label: 'Bình luận', nav: 'admin', group: 'Nội dung', order: 32 },
 ];

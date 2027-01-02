@@ -80,13 +80,17 @@ test('Responsive 6 viewport x 6 route: nav mobile, toolbar, bảng, overflow, m�
       await memberContext.close();
     }
     await guestContext.close();
-    // UI-01: đủ ba module thì Admin có 20 mục, không vừa một hàng ở 1440px nên cho tối đa hai hàng.
+    // UI-01: menu chung nằm gọn trong một hàng (mục cá nhân và quản trị đã có menu riêng).
     if (viewport.width === 1440) {
+      const adminUrl = page.url();
+      await page.goto(servers.web + '/');
+      await expect(page.locator('.navbar .nav-list')).toBeVisible();
       const rows = await page.evaluate(() => {
         const links = [...document.querySelectorAll('.navbar .nav-list > li > a')].filter(a => a.getBoundingClientRect().height > 0);
         return new Set(links.map(a => Math.round(a.getBoundingClientRect().top))).size;
       });
-      expect(rows, 'UI-01 desktop nav tối đa 2 hàng').toBeLessThanOrEqual(2);
+      expect(rows, 'UI-01 desktop nav một hàng').toBe(1);
+      await page.goto(adminUrl);
     }
     // FE-04 + UI-02/03: trên <=768px menu mở được, search cao hợp lý, filter thu gọn.
     if (viewport.width <= 768) {

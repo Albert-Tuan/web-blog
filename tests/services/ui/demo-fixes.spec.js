@@ -32,6 +32,7 @@ test('đăng xuất khi đang mở bài thì mất ngay nút Sửa/Xóa', async 
   await expect(page).toHaveURL(`${servers.web}/account`);
   await page.goto(`${servers.web}/blog/1`);
   await expect(page.getByRole('link', { name: 'Sửa bài viết' })).toBeVisible();
+  await page.locator('.user-menu-button').click();
   await page.getByRole('button', { name: 'Đăng xuất' }).click();
   await expect(page.locator('.auth-nav').getByRole('link', { name: 'Đăng nhập', exact: true })).toBeVisible();
   await expect(page.locator('article h1')).toBeVisible();
@@ -68,10 +69,46 @@ test('thông báo gửi liên hệ và lưu hồ sơ nằm trong tầm nhìn', a
 test('Admin đăng nhập xong vào /admin, menu chỉ sáng một mục', async ({ page }) => {
   await login(page, 'chi@example.test', '/admin/login');
   await expect(page).toHaveURL(`${servers.web}/admin`);
-  const active = page.locator('.nav-list a[aria-current="page"]');
+  // Mỗi loại trang có một menu riêng; chỉ tính mục đang nhìn thấy.
+  const active = page.locator('a[aria-current="page"]:visible');
   for (const [path, href] of [['/admin', '/admin'], ['/admin/posts', '/admin/posts'], ['/account/payments', '/account/payments'], ['/blog/new', '/blog/new'], ['/blog/1', '/blog']]) {
     await page.goto(servers.web + path);
+    await expect(page.locator('.user-menu-button')).toBeVisible();
+    if (path.startsWith('/account')) await page.locator('.user-menu-button').click();
     await expect(active).toHaveCount(1);
     await expect(active).toHaveAttribute('href', href);
   }
+});
+
+test('ba nhóm menu: chung, cá nhân, quản trị', async ({ page }) => {
+  const mainLinks = page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link');
+  const menuButton = page.locator('.user-menu-button');
+  const adminLink = page.getByRole('link', { name: 'Trang quản trị' });
+
+  await login(page, 'binh@example.test');
+  await expect(mainLinks).toHaveCount(7);
+  await menuButton.click();
+  await expect(page.getByRole('link', { name: 'Bài viết của tôi' })).toBeVisible();
+  await expect(adminLink).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+  await expect(menuButton).toBeFocused();
+  await menuButton.click();
+  await page.locator('h1').first().click();
+  await expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+  await page.goto(`${servers.web}/admin`);
+  await expect(page.getByText('403 – Không có quyền')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Menu quản trị' })).toHaveCount(0);
+
+  await menuButton.click();
+  await page.getByRole('button', { name: 'Đăng xuất' }).click();
+  await expect(page.locator('.auth-nav').getByRole('link', { name: 'Đăng nhập', exact: true })).toBeVisible();
+  await login(page, 'chi@example.test', '/admin/login');
+  const sidebar = page.getByRole('navigation', { name: 'Menu quản trị' });
+  await expect(sidebar.getByRole('link')).toHaveCount(9);
+  await page.getByRole('link', { name: 'Xem trang web' }).click();
+  await expect(mainLinks).toHaveCount(7);
+  await menuButton.click();
+  await adminLink.click();
+  await expect(sidebar).toBeVisible();
 });

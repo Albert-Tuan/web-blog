@@ -29,10 +29,13 @@
 
 .dd-service-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  /* Bốn thẻ: 4 cột, 2x2 hoặc 1 cột, không để lẻ một thẻ. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--dd-space-3);
   margin: var(--dd-space-3) 0;
 }
+@media (min-width: 1160px) { .dd-service-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .dd-service-grid { grid-template-columns: minmax(0, 1fr); } }
 
 .dd-service-card {
   background: var(--dd-surface);

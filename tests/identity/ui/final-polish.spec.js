@@ -171,7 +171,7 @@ test('CODE-02/03 profile: GET 503 có Thử lại; lưu giữ thông báo, cập
   await page.getByRole('button', { name: 'Lưu hồ sơ' }).click();
   await expect(page.getByRole('status')).toContainText('Đã cập nhật hồ sơ.');
   await expect(page.getByLabel('Tên hiển thị', { exact: true })).toHaveValue('Tên Polish Mới');
-  await expect(page.locator('header').getByRole('link', { name: 'Tên Polish Mới' })).toBeVisible();
+  await expect(page.locator('header').getByRole('button', { name: 'Tên Polish Mới' })).toBeVisible();
   expect(puts.length).toBe(1);
   await page.reload();
   await page.getByRole('button', { name: 'Xem / chỉnh sửa hồ sơ' }).click();

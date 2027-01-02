@@ -1,5 +1,6 @@
 /* Thẻ dùng cho trang Premium và Tổng quan; màu và khoảng cách lấy từ token chung. */
 .services-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: var(--dd-space-3); margin-bottom: var(--dd-space-3); }
+.dashboard-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
 .services-card { display: flex; flex-direction: column; align-items: flex-start; padding: var(--dd-space-3); border: 1px solid var(--outline-variant); border-radius: var(--radius-lg); background: var(--dd-surface); }
 .services-card h2 { font-size: 1.1rem; margin: 0; }
 .services-card ul { flex: 1; padding-left: 1.2rem; margin-bottom: var(--dd-space-2); }

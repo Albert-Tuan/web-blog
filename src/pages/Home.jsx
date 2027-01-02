@@ -24,8 +24,8 @@ function Home() {
           </p>
           <div className="dd-hero-actions">
             <Link to="/blog" className="dd-btn dd-btn-primary">Đọc bài viết</Link>
-            <Link to="/blog/new" className="dd-btn">Viết nhật ký</Link>
-            <Link to="/premium" className="dd-btn">Gói chuyên sâu</Link>
+            <Link to="/blog/new" className="dd-btn dd-btn-ghost">Viết nhật ký</Link>
+            <Link to="/premium" className="dd-btn dd-btn-ghost">Gói chuyên sâu</Link>
           </div>
           <div className="divider"></div>
         </section>

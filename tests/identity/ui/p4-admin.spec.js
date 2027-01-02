@@ -16,7 +16,7 @@ async function loginAsAdmin(page) {
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await page.waitForURL(servers.web + '/admin');
-  await expect(page.getByRole('link', { name: 'Quản Trị Chính' })).toBeVisible();
+  await expect(page.locator('header').getByRole('button', { name: 'Quản Trị Chính' })).toBeVisible();
 
 
 }
