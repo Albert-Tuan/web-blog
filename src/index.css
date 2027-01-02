@@ -384,8 +384,8 @@ a:hover { color: var(--dd-primary-hover); }
 .dd-btn-primary:hover { background: var(--dd-primary-hover); color: #fff; }
 .dd-btn-ghost { background: var(--dd-surface); color: var(--dd-primary-ink); border-color: var(--dd-border); }
 .dd-btn-ghost:hover { background: var(--dd-surface-muted); color: var(--dd-primary-ink); border-color: var(--dd-primary); }
-.dd-btn-danger { background: var(--dd-surface); color: var(--dd-danger); border-color: var(--dd-danger); }
-.dd-btn-danger:hover { background: var(--dd-danger-tint); color: #8E2B31; border-color: var(--dd-danger); }
+.dd-btn-danger { background: var(--dd-danger-tint); color: #8E2B31; border-color: var(--dd-danger); }
+.dd-btn-danger:hover { background: #F6DADA; color: #8E2B31; border-color: var(--dd-danger); }
 .dd-btn:disabled { opacity: .55; cursor: not-allowed; }
 .dd-link-strong { font-weight: 700; }
 .dd-link-button {
