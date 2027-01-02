@@ -15,6 +15,7 @@ import 'prismjs/components/prism-bash';
 import 'prismjs/components/prism-json';
 import { postsApi, formatPostDate, formatPublicAuthor } from '../api/posts';
 import { apiError } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import { ConfirmDialog } from '../shared';
 import PostComments from '../features/blog/PostComments';
 
@@ -24,7 +25,9 @@ function PostDetail() {
   const contentRef = useRef(null);
 
   const [epoch, setEpoch] = useState(0);
-  const requestKey = `${id}:${epoch}`;
+  // Đổi người đăng nhập thì tải lại: quyền sửa/xóa và nội dung Premium phụ thuộc người xem.
+  const { user } = useAuth();
+  const requestKey = `${id}:${user?.id ?? 'guest'}:${epoch}`;
   const [result, setResult] = useState({ key: null, post: null, errorInfo: null });
 
   const [confirmDelete, setConfirmDelete] = useState(false);

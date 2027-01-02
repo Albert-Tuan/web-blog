@@ -24,7 +24,7 @@ async function login(page, email, admin = false) {
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.waitForURL(servers.web + '/account');
+  await page.waitForURL(servers.web + (admin ? '/admin' : '/account'));
 }
 
 test('UI-R1/R2 mobile card: thông tin đầy đủ, tối đa 3 thao tác trực tiếp, mỗi chức năng một vị trí', async ({ page }) => {

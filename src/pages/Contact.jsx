@@ -58,13 +58,6 @@ function Contact() {
         </section>
 
         <div className="contact-form fade-in">
-          {saved && (
-            <p className="auth-hint" role="status">
-              Đã gửi liên hệ thành công. Mã liên hệ của bạn là <strong>#{saved.id}</strong>.
-            </p>
-          )}
-          {formError && <p className="api-error" role="alert">{formError}</p>}
-
           <form onSubmit={handleSubmit}>
             <FormField label="Tên của bạn" name="name" value={formData.name} onChange={handleChange}
               error={errors.name} placeholder="Nhập tên của bạn..." minLength={2} maxLength={80} required />
@@ -75,6 +68,12 @@ function Contact() {
             <FormField label="Nội dung" name="message" multiline value={formData.message} onChange={handleChange}
               error={errors.message} placeholder="Viết tin nhắn của bạn ở đây..." minLength={10} maxLength={3000} required />
 
+            {saved && (
+              <p className="auth-hint" role="status">
+                Đã gửi liên hệ thành công. Mã liên hệ của bạn là <strong>#{saved.id}</strong>.
+              </p>
+            )}
+            {formError && <p className="api-error" role="alert">{formError}</p>}
             <button type="submit" className="submit-btn" disabled={sending}>
               {sending ? 'Đang gửi…' : '📤 Gửi tin nhắn'}
             </button>

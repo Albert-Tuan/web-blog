@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { authApi } from '../api/auth';
 import { apiError } from '../api/client';
@@ -7,20 +7,36 @@ import '../features/identity/GoogleAccountUI.css';
 
 const CURRENT_YEAR = new Date().getFullYear();
 
+const NO_NOTICE = { area: '', text: '', isError: false };
+
+// Hiện thông báo ngay cạnh nút vừa bấm: mỗi khu vực chỉ hiện thông báo của mình.
+function Notice({ notice, area }) {
+  if (notice.area !== area || !notice.text) return null;
+  return notice.isError
+    ? <p role="alert" className="api-error">{notice.text}</p>
+    : <p role="status" className="auth-hint">{notice.text}</p>;
+}
+
 export default function Account() {
   const { user, logout, refresh } = useAuth();
   const [busy, setBusy] = useState(false);
-  // CODE-03: lỗi tách riêng theo khu vực để lỗi tải hồ sơ không làm mất nút mở
-  // hồ sơ, form đổi mật khẩu hay khu vực Google.
-  const [error, setError] = useState('');
+  const location = useLocation();
+  // Vừa quay về từ Google thì kết quả liên kết nằm trong location.state.
+  const [notice, setNotice] = useState(() => {
+    const { googleMessage, googleNotice } = location.state ?? {};
+    return googleMessage || googleNotice
+      ? { area: 'google', text: googleMessage || googleNotice, isError: Boolean(googleMessage) }
+      : NO_NOTICE;
+  });
+  const showMessage = (area, text) => setNotice({ area, text, isError: false });
+  const showError = (area, text) => setNotice({ area, text, isError: true });
+  // CODE-03: lỗi tải hồ sơ để riêng, không làm mất nút mở hồ sơ hay các khu vực khác.
   const [profileError, setProfileError] = useState('');
-  const [googleError, setGoogleError] = useState('');
   const [profileState, setProfileState] = useState('idle'); // idle | loading | success | error
   const [, setProfile] = useState(null);
   const [form, setForm] = useState(null);
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmation: '' });
   const [setupForm, setSetupForm] = useState({ newPassword: '', confirmation: '' });
-  const [message, setMessage] = useState('');
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [googleLink, setGoogleLink] = useState(null);
   const [params] = useSearchParams();
@@ -55,7 +71,7 @@ export default function Account() {
   async function saveProfile(event) {
     event.preventDefault();
     if (busy) return;
-    setBusy(true); setError(''); setProfileError(''); setMessage('');
+    setBusy(true); setNotice(NO_NOTICE); setProfileError('');
     const submitted = { ...form };
     try {
       const updated = await authApi.updateProfile({
@@ -78,7 +94,7 @@ export default function Account() {
         });
         setProfileState('success');
       }
-      setMessage('Đã cập nhật hồ sơ.');
+      showMessage('profile', 'Đã cập nhật hồ sơ.');
       // Background refresh chỉ đồng bộ phiên/tên trên Header; không chuyển
       // status thành loading nên Account và thông báo không bị unmount.
       // Nếu phiên đã hết hạn, 401 ở background vẫn được AuthProvider xử lý.
@@ -87,71 +103,71 @@ export default function Account() {
         try { await loadProfile(); }
         catch { setProfileError('Đã lưu hồ sơ, nhưng chưa tải lại được thông tin mới nhất. Vui lòng thử lại.'); }
       }
-    } catch (err) { setError(apiError(err)); }
+    } catch (err) { showError('profile', apiError(err)); }
     finally { setBusy(false); }
   }
 
   async function changePassword(event) {
     event.preventDefault();
     if (busy) return;
-    setError(''); setMessage('');
+    setNotice(NO_NOTICE);
     if (passwordForm.newPassword !== passwordForm.confirmation) {
-      setError('Mật khẩu mới nhập lại không khớp.'); return;
+      showError('password', 'Mật khẩu mới nhập lại không khớp.'); return;
     }
     setBusy(true);
     try {
       await authApi.changePassword({ currentPassword: passwordForm.currentPassword, newPassword: passwordForm.newPassword });
       await logout();
       navigate('/login', { replace: true });
-    } catch (err) { setError(apiError(err)); setBusy(false); }
+    } catch (err) { showError('password', apiError(err)); setBusy(false); }
   }
 
   async function setupPassword(event) {
     event.preventDefault();
     if (busy) return;
-    setError(''); setMessage('');
+    setNotice(NO_NOTICE);
     if (setupForm.newPassword !== setupForm.confirmation) {
-      setError('Mật khẩu mới nhập lại không khớp.'); return;
+      showError('setup', 'Mật khẩu mới nhập lại không khớp.'); return;
     }
     setBusy(true);
     try {
       await authApi.passwordSetup({ newPassword: setupForm.newPassword });
       await logout();
       navigate('/login', { replace: true });
-    } catch (err) { setError(apiError(err)); setBusy(false); }
+    } catch (err) { showError('setup', apiError(err)); setBusy(false); }
   }
 
   async function startSetup() {
-    setError(''); setBusy(true);
+    setNotice(NO_NOTICE); setBusy(true);
     try {
       const { startUrl } = await authApi.passwordSetupStart();
       window.location.assign(startUrl);
-    } catch (err) { setError(apiError(err)); setBusy(false); }
+    } catch (err) { showError('password', apiError(err)); setBusy(false); }
   }
 
   async function linkGoogle() {
-    setGoogleError(''); setMessage(''); setBusy(true);
+    setNotice(NO_NOTICE); setBusy(true);
     try {
       const { startUrl } = await authApi.startGoogleLink();
       window.location.assign(startUrl);
-    } catch (err) { setGoogleError(apiError(err)); setBusy(false); }
+    } catch (err) { showError('google', apiError(err)); setBusy(false); }
   }
 
   async function unlinkGoogle() {
-    setGoogleError(''); setMessage(''); setBusy(true);
+    setNotice(NO_NOTICE); setBusy(true);
     try {
       await authApi.unlinkGoogle();
       setGoogleLink({ linked: false, hasPassword: true, canUnlink: false });
-      setMessage('Đã gỡ liên kết Google.');
-    } catch (err) { setGoogleError(apiError(err)); }
+      showMessage('google', 'Đã gỡ liên kết Google.');
+    } catch (err) { showError('google', apiError(err)); }
     finally { setBusy(false); }
   }
 
   async function signOut() {
     if (busy) return;
-    setBusy(true); setError('');
+    setBusy(true); setNotice(NO_NOTICE);
     try { await logout(); navigate('/login', { replace: true }); }
-    catch (err) { setError(apiError(err)); setBusy(false); }
+    catch (err) { showError('account', apiError(err)); setBusy(false); }
   }
 
   return (
@@ -166,6 +182,7 @@ export default function Account() {
           <dt>Ngày đăng ký</dt><dd>{new Date(user.createdAt).toLocaleString('vi-VN')}</dd>
           <dt>Mật khẩu</dt><dd>{user.hasPassword ? 'Đã thiết lập' : 'Chưa có (tài khoản Google)'}</dd>
         </dl>
+        <Notice notice={notice} area="account" />
         <div className="post-actions">
           <Link to="/blog/new">Viết bài mới</Link>
           <button type="button" disabled={busy} onClick={signOut}>{busy ? 'Đang đăng xuất…' : 'Đăng xuất'}</button>
@@ -177,19 +194,20 @@ export default function Account() {
           </p>
           {!googleEnabled
             ? <p>Google Login chưa được cấu hình trên máy chủ này.</p>
-            : <div className="dd-google-actions">
+            : <div className="post-actions dd-google-actions">
                 {googleLink === null
                   ? <span role="status">Không tải được trạng thái liên kết Google.</span>
                   : <>
                       {!googleLink.linked
                         ? <button type="button" disabled={busy} onClick={linkGoogle}>Liên kết Google</button>
-                        : <button type="button" disabled={busy || !googleLink.canUnlink} onClick={unlinkGoogle}>Gỡ liên kết Google</button>}
-                      <span>Đăng nhập lại bằng mật khẩu được yêu cầu trước khi liên kết.</span>
+                        : <button type="button" className="dd-btn dd-btn-ghost" disabled={busy || !googleLink.canUnlink} onClick={unlinkGoogle}>Gỡ liên kết Google</button>}
+                      {!googleLink.linked && <span>Cần vừa đăng nhập bằng mật khẩu thì mới liên kết được.</span>}
+                      {googleLink.linked && !googleLink.canUnlink && <span>Hãy đặt mật khẩu trước khi gỡ, để không mất cách đăng nhập.</span>}
                     </>}
               </div>}
-          {googleError && <p role="alert" className="api-error">{googleError}</p>}
+          <Notice notice={notice} area="google" />
         </div>
-        {profileState !== 'success' && <div className="dd-profile-actions">
+        {profileState !== 'success' && <div className="post-actions dd-profile-actions">
           <button type="button" disabled={profileState === 'loading'} onClick={() => loadProfile().catch(() => {})}>
             {profileState === 'loading' ? 'Đang tải hồ sơ…' : profileState === 'error' ? 'Thử lại tải hồ sơ' : 'Xem / chỉnh sửa hồ sơ'}
           </button>
@@ -205,14 +223,18 @@ export default function Account() {
           <input id="address" maxLength={255} value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} />
           <label htmlFor="phoneNumber">Số điện thoại</label>
           <input id="phoneNumber" maxLength={20} value={form.phoneNumber} onChange={e => setForm({ ...form, phoneNumber: e.target.value })} />
+          <Notice notice={notice} area="profile" />
           <div className="post-actions"><button type="submit" disabled={busy}>Lưu hồ sơ</button></div>
         </form>}
         <form onSubmit={changePassword} className="post-editor auth-form">
-          <h2>Đổi mật khẩu</h2>
+          <h2>{user.hasPassword === false ? 'Đặt mật khẩu' : 'Đổi mật khẩu'}</h2>
           {user.hasPassword === false
             ? <div>
                 <p>Tài khoản chưa có mật khẩu. Để đặt mật khẩu lần đầu cần xác minh lại danh tính Google.</p>
-                <button type="button" disabled={busy} onClick={startSetup}>Bắt đầu thiết lập mật khẩu với Google</button>
+                <Notice notice={notice} area="password" />
+                <div className="post-actions">
+                  <button type="button" disabled={busy} onClick={startSetup}>Bắt đầu thiết lập mật khẩu với Google</button>
+                </div>
               </div>
             : <>
                 <label htmlFor="currentPassword">Mật khẩu hiện tại</label>
@@ -221,6 +243,7 @@ export default function Account() {
                 <input id="newPassword" type="password" required minLength={12} maxLength={128} value={passwordForm.newPassword} onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} />
                 <label htmlFor="confirmation">Nhập lại mật khẩu mới</label>
                 <input id="confirmation" type="password" required value={passwordForm.confirmation} onChange={e => setPasswordForm({ ...passwordForm, confirmation: e.target.value })} />
+                <Notice notice={notice} area="password" />
                 <div className="post-actions"><button type="submit" disabled={busy}>Đổi mật khẩu</button></div>
               </>}
         </form>
@@ -230,10 +253,9 @@ export default function Account() {
           <input id="setupNewPassword" type="password" required minLength={12} maxLength={128} value={setupForm.newPassword} onChange={e => setSetupForm({ ...setupForm, newPassword: e.target.value })} />
           <label htmlFor="setupConfirmation">Nhập lại mật khẩu mới</label>
           <input id="setupConfirmation" type="password" required value={setupForm.confirmation} onChange={e => setSetupForm({ ...setupForm, confirmation: e.target.value })} />
+          <Notice notice={notice} area="setup" />
           <div className="post-actions"><button type="submit" disabled={busy}>Lưu mật khẩu</button></div>
         </form>}
-        {message && <p role="status">{message}</p>}
-        {error && <p role="alert" className="api-error">{error}</p>}
       </section>
     </div></main>
   );

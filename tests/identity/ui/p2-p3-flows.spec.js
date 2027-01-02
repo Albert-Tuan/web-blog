@@ -113,7 +113,8 @@ test('R1-06/07 Admin login đúng quyền, User thường bị từ chối', asy
   await page.getByLabel('Email', { exact: true }).fill(adminEmail);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.waitForURL(servers.web + '/account');
+  await page.waitForURL(servers.web + '/admin');
+  await page.goto(servers.web + '/account');
   await expect(page.getByRole('main')).toContainText('Quản trị viên');
 });
 

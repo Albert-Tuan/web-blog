@@ -56,7 +56,7 @@ export default function VerifyEmail() {
             <div className="post-actions"><button type="submit" disabled={busy || !token}>{busy ? 'Đang xác minh…' : 'Xác nhận email'}</button></div>
             {error && <p role="alert" className="api-error">{error}</p>}
           </form>
-          <form onSubmit={resend} className="dd-verify-resend">
+          <form onSubmit={resend} className="post-editor auth-form dd-verify-resend">
             <label htmlFor="resend-email">Gửi lại email xác minh</label>
             <input id="resend-email" type="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)} />
             <div className="post-actions">

@@ -19,7 +19,7 @@ async function loginAsAdmin(page) {
   await page.getByLabel('Email', { exact: true }).fill(adminEmail);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.waitForURL(servers.web + '/account');
+  await page.waitForURL(servers.web + '/admin');
 }
 
 function seedIfMissing(email, options) {
