@@ -44,7 +44,7 @@ function About() {
       <div className="container">
         <section className="page-header">
           <h1>📖 Về chúng tôi</h1>
-          <p className="subtitle">Ba sinh viên cùng làm một nhật ký học lập trình</p>
+          <p className="subtitle">Nơi bạn ghi lại hành trình học lập trình của mình</p>
         </section>
 
         <section className="member-list fade-in" aria-label="Thành viên nhóm">
@@ -54,9 +54,14 @@ function About() {
         <div className="about-content fade-in">
           <h2>DevDiary là gì?</h2>
           <p>
-            DevDiary là blog nhiều tác giả, đồ án môn Lập trình web của nhóm. Người đọc tìm bài theo chủ đề,
-            người học ghi lại nhật ký và bình luận, gói Premium mở toàn văn các bài chuyên sâu.
+            Học lập trình ai cũng có lúc kẹt một lỗi cả buổi tối, sửa xong vài hôm sau lại quên mất cách làm.
+            DevDiary là nơi để bạn ghi lại những lúc như vậy: hôm nay học gì, vướng ở đâu, gỡ ra sao.
           </p>
+          <p>
+            Bài bạn viết giúp chính bạn xem lại sau này, và biết đâu cứu được một người đang kẹt đúng chỗ đó.
+            Bạn cũng có thể tìm bài theo chủ đề, bình luận hỏi thêm, hoặc mở gói Premium để đọc trọn các bài chuyên sâu.
+          </p>
+          <p><Link to="/blog">Đọc bài viết</Link> hoặc <Link to="/blog/new">viết bài đầu tiên</Link>.</p>
 
           <h2>Công nghệ sử dụng</h2>
           <ul>
