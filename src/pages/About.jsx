@@ -43,7 +43,7 @@ function About() {
     <main className="main-content">
       <div className="container">
         <section className="page-header">
-          <h1>📖 Về chúng tôi</h1>
+          <h1>Về chúng tôi</h1>
           <p className="subtitle">Nơi bạn ghi lại hành trình học lập trình của mình</p>
         </section>
 

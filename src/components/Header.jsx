@@ -1,16 +1,21 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { routesFor } from '../shared/routes';
+import LogoIcon from './Logo';
 
 // Header điều hướng: menu lấy từ manifest, không hardcode trùng đường dẫn với manifest.
-// main: công khai · account: đã đăng nhập · admin: chỉ Admin.
-// Trên <=768px có nút mở/đóng menu với aria-expanded/aria-controls, Escape và tự đóng khi chọn route.
+// main: công khai · account: đã đăng nhập · admin: chỉ Admin (khi đóng trên desktop
+// vẫn hiện trong navbar như hành vi đã nghiệm thu; mobile nằm trong drawer).
+// Trên <=900px có nút mở/đóng menu với aria-expanded/aria-controls, Escape,
+// click ngoài, focus restoration và tự đóng khi chọn route.
 export default function Header() {
   const location = useLocation();
   const { user, isAuthenticated, status, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const navId = useId();
+  const toggleRef = useRef(null);
+  const headerRef = useRef(null);
   const mainLinks = routesFor('main');
   const accountLinks = isAuthenticated ? routesFor('account') : [];
   const adminLinks = user?.role === 'Admin' ? routesFor('admin') : [];
@@ -22,16 +27,26 @@ export default function Header() {
     .sort((a, b) => b.length - a.length)[0];
   const isActive = path => path === activePath;
 
-  // Đóng menu khi bấm Escape hoặc mở rộng màn hình; chuyển route tự đóng qua
-  // closeOnLink trên từng liên kết (không setState đồng bộ trong effect).
+  // Đóng menu khi bấm Escape (tra focus về nút mở) hoặc click ra ngoài header;
+  // mở rộng màn hình tự đóng. Chuyển route tự đóng qua closeOnLink trên từng liên kết.
   useEffect(() => {
-    const onKey = event => { if (event.key === 'Escape') setMenuOpen(false); };
+    const onKey = event => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        toggleRef.current?.focus();
+      }
+    };
+    const onPointer = event => {
+      if (headerRef.current && !headerRef.current.contains(event.target)) setMenuOpen(false);
+    };
     const media = window.matchMedia('(min-width: 901px)');
     const onWide = () => { if (media.matches) setMenuOpen(false); };
     document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointer);
     media.addEventListener('change', onWide);
     return () => {
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointer);
       media.removeEventListener('change', onWide);
     };
   }, []);
@@ -39,14 +54,14 @@ export default function Header() {
   const closeOnLink = () => setMenuOpen(false);
 
   return (
-    <header className="header">
+    <header className="header" ref={headerRef}>
       <div className="container header-content">
-        <Link to="/" className="logo" onClick={closeOnLink}>
-          <div className="logo-icon" aria-hidden="true">📔</div>
-          <div className="logo-text">
+        <Link to="/" className="logo" aria-label="DevDiary — Nhật ký lập trình" onClick={closeOnLink}>
+          <span className="logo-icon" aria-hidden="true"><LogoIcon /></span>
+          <span className="logo-text">
             DevDiary
             <span>Nhật ký lập trình</span>
-          </div>
+          </span>
         </Link>
 
         <div className="auth-nav" aria-label="Tài khoản">
@@ -65,7 +80,7 @@ export default function Header() {
           )}
         </div>
 
-        <button type="button" className="menu-toggle" aria-expanded={menuOpen} aria-controls={navId}
+        <button type="button" className="menu-toggle" ref={toggleRef} aria-expanded={menuOpen} aria-controls={navId}
           aria-label={menuOpen ? 'Đóng menu điều hướng' : 'Mở menu điều hướng'}
           onClick={() => setMenuOpen(open => !open)}>
           {menuOpen ? 'Đóng menu' : 'Menu'}
@@ -101,7 +116,7 @@ export default function Header() {
                 <Link to={route.path} onClick={closeOnLink}
                   className={isActive(route.path) ? 'active' : ''}
                   aria-current={isActive(route.path) ? 'page' : undefined}>
-                  ⛭ {route.label}
+                  {route.label}
                 </Link>
               </li>
             ))}

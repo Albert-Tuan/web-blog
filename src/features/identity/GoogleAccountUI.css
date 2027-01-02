@@ -1,11 +1,5 @@
-/* Giao diện Google/link/mật khẩu ban đầu (TV1/P5): dùng CSS tokens chung, không sửa src/index.css. */
-.dd-google-box {
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--radius-lg);
-  padding: var(--dd-space-2);
-  margin: var(--dd-space-2) 0;
-  background: var(--dd-surface);
-}
-.dd-google-box h2 { font-family: var(--font-headline); margin: 0 0 var(--dd-space-1); }
-.dd-google-status { margin: 0 0 var(--dd-space-1); }
-.dd-google-actions { display: flex; flex-wrap: wrap; gap: var(--dd-space-1); align-items: center; }
+/* Google linked-account UI — Editorial Notebook tokens */
+.dd-google-box { border: 1px solid var(--dd-border); border-radius: var(--radius-card); padding: var(--space-xl); margin: var(--space-lg) 0; background: var(--dd-surface-warm); }
+.dd-google-box h2 { font-size: 1.3rem; margin: 0 0 var(--space-sm); }
+.dd-google-status { margin: 0 0 var(--space-sm); color: var(--dd-secondary); }
+.dd-google-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }

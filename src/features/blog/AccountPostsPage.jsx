@@ -106,8 +106,8 @@ export default function AccountPostsPage() {
     <main className="main-content dd-blog-page">
       <div className="container">
         <div className="dd-panel-head">
-          <h1>📝 Bài viết của tôi</h1>
-          <Link to="/blog/new" className="dd-btn dd-btn-primary">＋ Viết bài mới</Link>
+          <h1>Bài viết của tôi</h1>
+          <Link to="/blog/new" className="dd-btn dd-btn-primary">Viết bài mới</Link>
         </div>
 
         <ListToolbar query={query} onChange={onChange} filters={filters} sorts={SORTS} />
@@ -120,7 +120,7 @@ export default function AccountPostsPage() {
           onRetry={() => { setError(''); setEpoch(v => v + 1); }}
         >
           <div className="dd-table-wrap">
-            <table className="dd-table">
+            <table className="dd-table dd-posts-table">
               <thead>
                 <tr>
                   <th>Tiêu đề</th>
@@ -135,17 +135,17 @@ export default function AccountPostsPage() {
               <tbody>
                 {data?.items.map(post => (
                   <tr key={post.id}>
-                    <td>
-                      <strong>{post.title}</strong>
+                    <td className="dd-cell-title" data-label="Tiêu đề">
+                      <span className="dd-posts-title" title={post.title}>{post.title}</span>
                       {post.tags?.length > 0 && <div className="post-meta">{post.tags.join(', ')}</div>}
                     </td>
-                    <td>{post.categoryName}</td>
-                    <td><span className="dd-badge dd-badge-muted">{post.status}</span></td>
-                    <td>{post.isPremium ? <span className="dd-badge dd-badge-premium">Premium</span> : 'Miễn phí'}</td>
-                    <td>{formatPostDate(post.publishedAt)}</td>
-                    <td>{formatDateTime(post.updatedAt)} · v{post.version}</td>
-                    <td>
-                      <div className="post-actions" style={{ margin: 0 }}>
+                    <td data-label="Danh mục">{post.categoryName}</td>
+                    <td data-label="Trạng thái"><span className="dd-badge dd-badge-muted">{post.status}</span></td>
+                    <td data-label="Loại">{post.isPremium ? <span className="dd-badge dd-badge-premium">Premium</span> : 'Miễn phí'}</td>
+                    <td data-label="Xuất bản">{formatPostDate(post.publishedAt)}</td>
+                    <td data-label="Cập nhật">{formatDateTime(post.updatedAt)} · v{post.version}</td>
+                    <td className="dd-cell-actions" data-label="Thao tác">
+                      <div className="post-actions dd-row-actions">
                         <button type="button" className="dd-btn dd-btn-ghost" onClick={() => openPrivatePreview(post.id)}>
                           Xem riêng
                         </button>

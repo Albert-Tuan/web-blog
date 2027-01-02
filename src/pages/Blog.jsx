@@ -72,12 +72,12 @@ function Blog() {
         <section className="page-header">
           <div className="dd-panel-head">
             <div>
-              <h1>📝 Tất cả bài viết</h1>
+              <h1>Tất cả bài viết</h1>
               <p className="subtitle">
                 {data ? `${data.totalItems} bài viết phù hợp` : 'Đang tải danh sách bài viết…'}
               </p>
             </div>
-            <Link to="/blog/new" className="dd-btn dd-btn-primary">＋ Tạo bài viết</Link>
+            <Link to="/blog/new" className="dd-btn dd-btn-primary">Tạo bài viết</Link>
           </div>
         </section>
 
