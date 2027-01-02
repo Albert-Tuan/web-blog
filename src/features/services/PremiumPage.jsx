@@ -83,7 +83,7 @@ export default function PremiumPage() {
             </div>
           )}
         </AsyncState>
-        <p>Thanh toán một lần, DevDiary không tự gia hạn và không tự thu tiền. Đây là đồ án môn học, cổng thanh toán chạy ở chế độ thử nghiệm.</p>
+        <p>Thanh toán một lần, DevDiary không tự gia hạn và không tự thu tiền. Cổng thanh toán đang ở chế độ thử nghiệm, không trừ tiền thật.</p>
       </div>
     </main>
   );

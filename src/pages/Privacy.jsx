@@ -12,7 +12,7 @@ function Privacy() {
 
         <div className="about-content fade-in">
           <p>
-            DevDiary là blog học lập trình do một nhóm sinh viên làm cho đồ án môn học.
+            DevDiary là nơi mọi người viết và chia sẻ nhật ký học lập trình.
             Trang này cho biết chúng tôi lưu những gì và dùng vào việc gì.
           </p>
 
