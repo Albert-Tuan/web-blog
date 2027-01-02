@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { postsApi, tagsApi } from '../api/posts';
+import { getTags, postsApi } from '../api/posts';
 import { useApi } from '../hooks/useApi';
 import PostCard from '../components/PostCard';
 import { AsyncState } from '../shared';
@@ -17,7 +17,7 @@ function Home() {
     signal => postsApi.list({ page: 1, pageSize: 3, sortBy: 'publishedAt', sortOrder: 'desc' }, signal),
     [],
   );
-  const loadTags = useCallback(signal => tagsApi.list({ page: 1, pageSize: 5 }, signal), []);
+  const loadTags = useCallback(signal => getTags({ page: 1, pageSize: 5 }, signal), []);
   const state = useApi(loadLatest);
   const topics = useApi(loadTags);
   const posts = state.data?.items || [];
