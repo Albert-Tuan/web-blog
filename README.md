@@ -1,4 +1,3 @@
-```markdown
 # Nhật Ký Lập Trình — DevDiary
 
 Blog cá nhân ghi lại hành trình tự học lập trình từ con số 0, kèm công cụ quản lý việc học: lộ trình, sổ tay lỗi, snippet code và theo dõi tiến độ mỗi ngày.
@@ -27,7 +26,7 @@ Blog cá nhân ghi lại hành trình tự học lập trình từ con số 0, k
 - **Styling**: CSS3 (Retro/Vintage style)
 - **Backend**: ASP.NET Core 10 controllers + EF Core 10 + SQLite
 - **HTTP client**: Axios
-- **Deploy**: Frontend có thể host tĩnh; backend cần host ASP.NET Core riêng
+- **Deploy**: Docker Compose, xem [docs/release/README.md](docs/release/README.md)
 
 ## Chạy full-stack (React + ASP.NET Core + EF Core)
 
@@ -39,6 +38,7 @@ Terminal 1, từ thư mục gốc:
 dotnet tool restore
 dotnet restore backend/WebBlog.Api
 dotnet ef database update --project backend/WebBlog.Api
+dotnet run --project backend/WebBlog.Api --launch-profile http -- --task backfill
 dotnet run --project backend/WebBlog.Api --launch-profile http
 ```
 
@@ -49,6 +49,8 @@ npm ci
 cp .env.example .env
 npm run dev
 ```
+
+> Lệnh `backfill` tạo thẻ và dữ liệu tìm kiếm cho bài mẫu. Lấy code mới có migration thì chạy lại `database update` và `backfill`, không cần xóa database cũ.
 
 Mở http://localhost:5173/blog. API: http://localhost:5080/api/posts.
 Đăng ký tại `/register`, đăng nhập tại `/login`, xem tài khoản/đăng xuất tại `/account`.
@@ -87,7 +89,13 @@ src/
 | `/blog/new` | Tạo bài viết (POST) |
 | `/blog/:id/edit` | Sửa bài viết (PUT) |
 | `/tags` | Trang danh sách tags |
-| `/contact` | Trang liên hệ |
+| `/contact` | Gửi liên hệ, lưu vào database |
+| `/premium` | Gói Premium, mua qua VNPAY |
+| `/payment/result` | Kết quả thanh toán |
+| `/account/payments` | Hạn Premium và lịch sử giao dịch |
+| `/admin` | Tổng quan quản trị |
+| `/admin/payments` | Admin đối chiếu giao dịch |
+| `/admin/contacts` | Admin xem và xử lý liên hệ |
 | `/register` | Đăng ký và đăng nhập tự động |
 | `/login` | Đăng nhập |
 | `/account` | Tài khoản và đăng xuất |

@@ -1,6 +1,6 @@
 # Phiên & phân quyền (RBAC)
 
-Hiện có: cookie `WebBlog.Auth` 8 giờ, `AuthSession` trong DB, `SessionCookieEvents` chỉ kiểm phiên, `CurrentActor` dựng từ principal. Dự kiến: role từ DB, kiểm trạng thái user mỗi request, thu hồi phiên theo đối tượng, bất biến Admin cuối.
+API dùng cookie và phiên trong SQLite. SessionCookieEvents dựng lại principal từ trạng thái DB. CurrentActor và policy AdminOnly dùng principal này. Ma trận dưới đây mô tả quyền nghiệp vụ. Trạng thái đăng nhập do server quyết định.
 
 ## Ma trận quyền
 
@@ -37,7 +37,7 @@ sequenceDiagram
         A-->>B: 200 CurrentUser + Set-Cookie WebBlog.Auth
     end
     B->>S: Request tiếp theo (cookie)
-    S->>D: kiểm session_id khớp UserId, ExpiresAt > now, user Active, chưa xóa, đã xác nhận
+    S->>D: đối chiếu phiên, chủ, hạn, IsActive, DeletedAt và đọc role, EmailConfirmed
     alt không hợp lệ
         S-->>B: RejectPrincipal + SignOut → 401
     else hợp lệ
@@ -46,7 +46,7 @@ sequenceDiagram
     end
 ```
 
-Hiện `SessionCookieEvents` chỉ kiểm phiên; principal được tạo một lần trong `StartSession` với `Name = Email` và chưa có role claim. Vì vậy test role tổng hợp chưa phải bằng chứng đăng nhập Admin thật; admin thật cần phiên thật với role từ DB.
+Login mật khẩu yêu cầu email đã xác minh. SessionValidator kiểm chủ phiên, ExpiresAt > now, IsActive và DeletedAt null. EmailConfirmed tham gia phân giải quyền Admin, không phải điều kiện WHERE chung của truy vấn phiên. Chỉ hai mã User và Admin được nhận diện. User giữ claim User khi hoạt động. Admin chưa xác minh không nhận claim Admin và không chuyển thành User. Tên công khai lấy từ DB. Không gia hạn phiên khi đọc.
 
 Cookie: `WebBlog.Auth` HttpOnly, SameSite Strict, 8 giờ, không sliding, Secure tùy môi trường; `WebBlog.Csrf` đi kèm antiforgery. `session_id` nằm trong cookie mã hóa, không trả JSON.
 
@@ -59,19 +59,34 @@ Cookie: `WebBlog.Auth` HttpOnly, SameSite Strict, 8 giờ, không sliding, Secur
 | Mở khóa | Không | Không phục hồi | Không | – | 200 | Vẫn phải đăng nhập |
 | Nâng/hạ role | Thu hồi mọi phiên | Thu hồi | Giữ | Lần refresh lấy role mới | 200 | Đăng nhập lại để nhận quyền mới |
 | Xóa mềm | Thu hồi mọi phiên | Thu hồi | Thu hồi | 401 | 204 | Không đăng nhập được nữa |
-| Đổi mật khẩu (tự) | Thu hồi, xóa cookie hiện tại | Thu hồi | Thu hồi | Xóa | 204 | Chuyển login |
-| Đặt lại mật khẩu (Admin) | Thu hồi | Thu hồi | Thu hồi | 401 | 204 | Đối tượng login lại |
+| Đổi mật khẩu hoặc đặt lần đầu | Thu hồi và xóa cookie | Thu hồi | Không có bước thu hồi mã email riêng | Xóa | 204 | Đăng nhập lại |
+| Reset mật khẩu Admin khác | Giữ phiên người gọi | Thu hồi mọi phiên đích | Không có bước thu hồi mã email riêng | Đích nhận 401 | 204 khi gửi thành công, 200 kèm cảnh báo khi chỉ gửi thông báo thất bại | Đích đăng nhập lại |
 
-Mọi thu hồi trên cùng transaction với thay đổi user. React cache không bao giờ cấp quyền: `AuthProvider` chỉ `applyUser` khi API trả 200; 401 → anonymous, lỗi mạng → `error`.
+Thay đổi user và thu hồi phiên cùng transaction. Thông báo reset được gửi sau commit. Khi passwordChanged=true và notificationSent=false, không gửi lại thao tác reset. Chỉ báo cho người quản trị rằng thông báo chưa gửi được. React cache không bao giờ cấp quyền: `AuthProvider` chỉ `applyUser` khi API trả 200; 401 → anonymous, lỗi mạng → `error`.
+
+Khi hai request setup đã được xác thực cùng lúc, chỉ một thay đổi được commit. Request đi sau khi phiên đã bị thu hồi nhận 401 session_invalid. Xem [phân loại HTTP](api-contract.md).
+
+### Giao dịch quản trị và quyền hiện hành
+
+- `Modules/Identity/WriteTransaction.cs`: sở hữu transaction cho từng lượt thử trên **scope và DbContext riêng** (`IServiceScopeFactory`), mở connection qua `Database.OpenConnectionAsync`, `SqliteConnection.BeginTransaction(deferred: false)` (`BEGIN IMMEDIATE`), gắn bằng `Database.UseTransactionAsync`, commit trong helper, rollback với `CancellationToken.None` khi lỗi/hủy, luôn dispose transaction/đóng connection và khôi phục `DefaultTimeout`.
+- `WriteTransactionOptions`: 3 lượt thử, backoff 50ms/150ms, `DefaultTimeout` 2 giây cho connection của lượt thử. Chỉ retry `SQLITE_BUSY` (mã chính 5, gồm 261 BUSY_RECOVERY và 517 BUSY_SNAPSHOT); `SQLITE_LOCKED` (6), cancellation, lỗi nghiệp vụ và commit không xác định **không** retry.
+- `AdminAccountService`: `SetActiveAsync`, `SetRoleAsync`, `SoftDeleteAsync` trả `AdminOperationResult` (miền). Mỗi attempt đọc lại phiên, người gọi, target, Version và số Admin hiệu lực từ DB. Thứ tự: session → quyền Admin → target tồn tại → Version → LastAdmin → SelfAction → ghi (Version+1, UpdatedAt) → thu hồi. No-op (trạng thái đã đúng) không tăng Version, không đổi UpdatedAt, không thu hồi.
+- `SessionService.RevokeAllAsync` được tái sử dụng trong cùng transaction; token xác minh (`UsedAt == null && RevokedAt == null`) đặt `RevokedAt` khi khóa/xóa mềm.
+- Lưu ý giới hạn bằng chứng: `BEGIN` do provider phát qua native API (không phải `DbCommand`), nên interceptor không thấy lệnh này; thời gian chờ khóa do `SqliteConnection.DefaultTimeout` quyết định và được đo bằng Stopwatch trong test, không suy từ công thức.
+- AdminUsersController gọi AdminAccountService và AdminWrites. ResetAdminPasswordAsync chỉ thu hồi phiên đích. Bootstrap chạy qua CLI. EmailVerificationService xử lý xác minh và gửi lại.
+- P1.5-R1 (rà lifecycle transaction): retry chỉ khi lượt trước đã rollback/cleanup an toàn. Rollback thất bại → `WriteRollbackException`, commit không xác định → `WriteCommitException`, cleanup (detach/dispose/close) thất bại → `WriteCleanupException`; cả ba **không retry**. Quyết định retry được đưa ra sau `finally`, nên BUSY chỉ retry khi cleanup đã thành công. Kết quả miền lỗi bị rollback thay vì commit. Cleanup lỗi được log, không bị nuốt im lặng và không che exception gốc; không log cookie, token, password, hash hay connection string.
+- `SetRoleAsync` chỉ nhận đúng `"User"`/`"Admin"` (phân biệt hoa thường); input khác (kể cả role lạ đã có trong DB, rỗng, khoảng trắng, null) → `InvalidRole`, không đổi DB/Version/UpdatedAt/phiên/token và không tạo role. Whitelist claim từ DB chuyển P1.6.
+- `LastAdmin` luôn được kiểm trước `SelfAction`.
+- P1.6: `ResolvedRole` là whitelist đúng `User`/`Admin` (phân biệt hoa thường). `Admin` chỉ có claim khi `EmailConfirmed = true`; Admin chưa xác nhận không có claim và không bị đổi thành User. Role khác (Moderator, Premium…), null hoặc rỗng không nhận claim; không cấp quyền từ email, tên hiển thị hay cache. Dùng chung cho sign-in (`AuthController`) và validate request (`SessionValidator.ValidateAsync`).
+- Giới hạn bằng chứng: cancellation được kiểm trước thao tác, trong backoff và sau UPDATE thật trước commit; không giả định cancellation ngắt ngay lệnh native SQLite đang chờ lock. Khoảng 5–12s của T-A-7 chỉ là tolerance môi trường test, không chứng minh luôn đáp ứng ngân sách 7 giây.
 
 ## Quy tắc Admin cuối cùng (D21)
-
 Điều kiện đếm: chỉ Admin có `IsActive`, `EmailConfirmed`, `DeletedAt IS NULL`, role Admin.
 
 ### Cách lấy transaction không deferred với EF Core 10 + Microsoft.Data.Sqlite
 
 - Microsoft.Data.Sqlite hỗ trợ `SqliteConnection.BeginTransaction(deferred: false)` → phát `BEGIN IMMEDIATE` (giữ write lock ngay). Đã có trong API của provider.
-- `db.Database.BeginTransaction()` của EF mặc định **deferred**; muốn immediate phải tự mở transaction trên **chính connection EF đang dùng** rồi gắn lại:
+- WriteTransaction lấy transaction immediate trên chính connection của DbContext rồi gắn vào EF để các thao tác cùng tham gia.
 
 ```text
 if (db.Database.CurrentTransaction is not null) → lỗi lập trình, không lồng transaction
@@ -132,9 +147,9 @@ Nếu hai Admin cùng sửa **một** tài khoản C: người thứ hai nhận 
 
 ## Từ chưa có Admin đến bootstrap
 
-1. Trước P1 chưa có role/Admin; sau migration user cũ là User chưa xác nhận.
-2. P2: CLI `bootstrap-admin` tạo Admin đầu tiên bằng email cấu hình nhóm, mật khẩu nhập kín (stdin), gửi xác nhận đúng email. Không có API bootstrap công khai.
+1. Hợp đồng nâng cấp gán User và yêu cầu xác minh nếu không có bằng chứng cũ. Đã kiểm chứng với DB nâng cấp từ F0 trên Batch 02.
+2. CLI `--task bootstrap-admin` đọc BootstrapAdmin qua IConfiguration, tạo Admin chờ và gửi xác minh. Không có API bootstrap công khai.
 3. Chạy lại không ghi đè mật khẩu hoặc nâng quyền email trùng; nếu chưa xác nhận thì có quy trình gửi lại thư.
 4. Không gán Admin theo người đăng ký đầu tiên.
 
-Các phần bootstrap chưa triển khai; hiện `IdentityModule.BootstrapAdminAsync` ném `NotSupportedException` (ĐÃ CÓ Ở HEAD).
+Quy trình CLI đã được kiểm trên SQLite tạm và Testing outbox. SMTP thật thuộc TV3. Xem [cấu hình](README.md).

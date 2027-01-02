@@ -1,6 +1,8 @@
 # Schema Identity
 
-Mức chứng cứ: các bảng hiện có đối chiếu `Models/*.cs`, `Data/BlogDbContext.cs` và `Migrations/BlogDbContextModelSnapshot.cs` tại `186a9f9`. Bảng mới là **ĐỀ XUẤT** theo I2, chưa có trong snapshot.
+Năm bảng Identity bên dưới được đối chiếu với BlogDbContext, cấu hình entity và snapshot hiện hành. P16 dùng EnsureCreated từ model. Bộ tích hợp [REL-03](../qa/tv1-reliability-04b.md) kiểm ghi thật trên DB tạo mới và DB nâng từ F0 bằng migration EF. Luồng xác minh tài khoản F0 đã qua kiểm thử trên DB nâng cấp. QA-02 còn mở.
+
+AppUser và AuthSession nằm trong Models. Role, ExternalLogin, EmailVerification và cấu hình liên quan nằm trong Modules/Identity.
 
 ## ERD
 
@@ -10,7 +12,7 @@ erDiagram
     Users ||--o{ AuthSessions : "UserId (Cascade)"
     Users ||--o{ ExternalLogins : "UserId (Cascade)"
     Users ||--o{ EmailVerifications : "UserId (Cascade)"
-    Users ||--o{ Posts : "AuthorId (SetNull)"
+    Users o|--o{ Posts : "AuthorId (SetNull, nullable)"
     Roles {
         int Id PK
         string Code UK
@@ -56,7 +58,16 @@ Cardinality: một User có 0..n phiên, 0..n external login, 0..n token xác mi
 
 ## Bảng cột
 
-Ghi chú chung: EF Core 10 + SQLite lưu `int`→`INTEGER`, `string`→`TEXT`, `bool`→`INTEGER` 0/1, `DateTime`→`TEXT` ISO 8601. Mọi `DateTime` là UTC; cột chuyển đổi bằng `HasConversion` để trả lại `DateTimeKind.Utc`. Kiểu C# dùng `DateTime` cho cột cũ (giữ) và `DateTime?` cho cột mới.
+Ghi chú chung: EF Core 10 + SQLite lưu `int`→`INTEGER`, `string`→`TEXT`, `bool`→`INTEGER` 0/1, `DateTime`→`TEXT` ISO 8601. Mọi `DateTime` là UTC; cột chuyển đổi bằng `HasConversion` để trả lại `DateTimeKind.Utc`. Kiểu C# dùng `DateTime` cho cột cũ (giữ) và `DateTime?` cho cột mới. Cột thời gian **nullable** ở P1 chỉ có `Users.DeletedAt`, `EmailVerifications.UsedAt`, `EmailVerifications.RevokedAt`; `CreatedAt`, `UpdatedAt`, `ExpiresAt` là bắt buộc.
+
+## Mặc định truy vấn danh sách
+
+- Users và Admins mặc định createdAt giảm dần, khóa phụ Id cùng chiều.
+- Roles mặc định code tăng dần theo quyết định TL. Khi sắp xếp theo memberCount, Id cùng chiều quyết định thứ tự nếu bằng nhau.
+
+## SearchText
+
+`SearchText = SearchKey.From(DisplayName + " " + Email)`. P4 tìm số điện thoại riêng bằng PhoneNumber đã chuẩn hóa. Không dùng SearchText làm khóa đăng nhập.
 
 ### Users (AppUser)
 
@@ -98,7 +109,7 @@ Ghi chú chung: EF Core 10 + SQLite lưu `int`→`INTEGER`, `string`→`TEXT`, `
 
 Không thêm cột; phiên hết hạn hoặc bị thu hồi thì xóa dòng (hiện `StartSession`/`Logout` dùng `ExecuteDelete`).
 
-### ExternalLogins (ĐỀ XUẤT)
+### ExternalLogins (ĐÃ CÓ TRONG EF MODEL)
 
 | Cột | Kiểu | Null | Ràng buộc |
 |---|---|---|---|
@@ -110,7 +121,7 @@ Không thêm cột; phiên hết hạn hoặc bị thu hồi thì xóa dòng (hi
 
 Unique: `(Provider, Subject)` và `(UserId, Provider)`. Không lưu access token.
 
-### EmailVerifications (ĐỀ XUẤT)
+### EmailVerifications (ĐÃ CÓ TRONG EF MODEL)
 
 | Cột | Kiểu | Null | Ràng buộc |
 |---|---|---|---|
@@ -126,29 +137,68 @@ Index `UserId` và `ExpiresAt`.
 
 ### Posts.AuthorId (ĐÃ CÓ)
 
-`int?` nullable, FK Users **SetNull**. Xóa mềm user không đụng bài; xóa vật lý (không dùng) sẽ set null. `Post.Author` là `string(254) required`; hiện lưu email cho bài tạo từ API (TV2 sửa).
+AuthorId là FK nullable tới Users, xóa vật lý dùng SetNull. Xóa mềm giữ nguyên bài. Bài mới lưu tên công khai lúc tạo. Đổi DisplayName giữ nguyên snapshot và quyền sở hữu theo AuthorId. QA-04 còn mở vì email đã lưu ở Author có thể hiển thị công khai trên bài cũ.
 
 ## Ràng buộc: application hay DB
 
 | Quy tắc | Ở API | Trong DB SQLite |
 |---|---|---|
 | Email duy nhất | kiểm trước khi insert | **unique index** NormalizedEmail (có) |
-| Email hợp lệ, ≤254 | validation DTO | chỉ maxlength qua EF, SQLite không ép length |
+| Email hợp lệ, ≤254 | validation DTO | CHECK độ dài 1–254 cho Email và NormalizedEmail |
 | Mật khẩu 12–128 | `IValidatableObject` | – |
-| Year/Phone/Address | validation DTO | – |
+| Year/Phone/Address | validation DTO | CHECK năm tối thiểu và độ dài tối đa của chuỗi |
 | Role hợp lệ | service | FK Restrict |
 | Version | so trong handler | concurrency token EF (WHERE Version = @p) |
 | Admin cuối cùng | transaction + đếm lại | không có constraint; SQLite serialize ghi |
+| Độ dài chuỗi, boolean, Version ≥ 1, UpdatedAt ≥ CreatedAt | validation DTO + service | **CHECK** (21 constraint Identity, xem mục CHECK constraints) |
 
-SQLite không có CHECK phức tạp được EF sinh tự động; mọi quy tắc nghiệp vụ nằm ở API, DB chỉ giữ khóa, unique và FK.
+## CHECK constraints (P1.6)
+
+Điều kiện dưới đây có ở model, schema EnsureCreated và migration P5. Ghi sai trên cả hai đường migrate trả SQLITE_CONSTRAINT_CHECK kèm tên tương ứng. Chứng cứ này độc lập với chính sách chuyển dữ liệu.
+
+21 CHECK được khai báo bằng EF Fluent API (`ToTable(name, table => table.HasCheckConstraint(...))`) và có tên ổn định:
+
+| ID | Bảng | Tên constraint | Điều kiện |
+|---|---|---|---|
+| CK-R01 | Roles | `CK_Roles_Code_Length` | `length("Code") BETWEEN 1 AND 20` |
+| CK-R02 | Roles | `CK_Roles_Description_Length` | `length("Description") <= 200` |
+| CK-R03 | Roles | `CK_Roles_IsSystem_Bool` | `"IsSystem" IN (0, 1)` |
+| CK-U01 | Users | `CK_Users_Email_Length` | `length("Email") BETWEEN 1 AND 254` |
+| CK-U02 | Users | `CK_Users_NormalizedEmail_Length` | `length("NormalizedEmail") BETWEEN 1 AND 254` |
+| CK-U03 | Users | `CK_Users_DisplayName_Length` | `length("DisplayName") BETWEEN 2 AND 80` |
+| CK-U04 | Users | `CK_Users_BirthYear_Range` | `"BirthYear" IS NULL OR "BirthYear" >= 1900` |
+| CK-U05 | Users | `CK_Users_Address_Length` | `"Address" IS NULL OR length("Address") <= 255` |
+| CK-U06 | Users | `CK_Users_PhoneNumber_Length` | `"PhoneNumber" IS NULL OR length("PhoneNumber") <= 20` |
+| CK-U07 | Users | `CK_Users_IsActive_Bool` | `"IsActive" IN (0, 1)` |
+| CK-U08 | Users | `CK_Users_EmailConfirmed_Bool` | `"EmailConfirmed" IN (0, 1)` |
+| CK-U09 | Users | `CK_Users_Version_Positive` | `typeof("Version") = 'integer' AND "Version" >= 1` |
+| CK-U10 | Users | `CK_Users_UpdatedAt_After_CreatedAt` | `"UpdatedAt" >= "CreatedAt"` |
+| CK-S01 | AuthSessions | `CK_AuthSessions_Id_Length` | `length("Id") BETWEEN 1 AND 32` |
+| CK-E01 | ExternalLogins | `CK_ExternalLogins_Provider_Length` | `length("Provider") BETWEEN 1 AND 50` |
+| CK-E02 | ExternalLogins | `CK_ExternalLogins_Subject_Length` | `length("Subject") BETWEEN 1 AND 255` |
+| CK-V01 | EmailVerifications | `CK_EmailVerifications_TokenHash_Length` | `length("TokenHash") BETWEEN 1 AND 64` |
+| CK-V02 | EmailVerifications | `CK_EmailVerifications_ExpiresAt_After_CreatedAt` | `"ExpiresAt" > "CreatedAt"` |
+| CK-V03 | EmailVerifications | `CK_EmailVerifications_UsedAt_Range` | `"UsedAt" IS NULL OR ("UsedAt" >= "CreatedAt" AND "UsedAt" < "ExpiresAt")` |
+| CK-V04 | EmailVerifications | `CK_EmailVerifications_RevokedAt_Range` | `"RevokedAt" IS NULL OR "RevokedAt" >= "CreatedAt"` |
+| CK-V05 | EmailVerifications | `CK_EmailVerifications_UsedAt_RevokedAt_MutuallyExclusive` | `"UsedAt" IS NULL OR "RevokedAt" IS NULL` |
+
+Ghi chú:
+- CK-U04..U06 và Spec dùng dạng `X IS NULL OR ...` tường minh (SQLite coi NULL của `X >= 1900` là "đạt", nhưng viết tường minh để DDL đọc đúng ý).
+- Migration 20261228123905_P5GooglePasswordlessAndExternalLogins bổ sung bảng và ràng buộc Identity vào schema F0.
+- Không thêm `RoleId IN (1,2)`, `Role.Code IN ('User','Admin')`, CHECK phụ thuộc năm hiện tại hay CHECK ngoài 21 điều kiện đã duyệt.
+- `HasMaxLength` là metadata EF (SQLite không ép độ dài); CHECK mới là ràng buộc vật lý.
+- SQLite không có CHECK phức tạp được EF sinh tự động ở các module khác; với Identity, 21 CHECK trên là ràng buộc vật lý thực tế (P16 kiểm bằng ghi dữ liệu thật).
 
 ## PasswordHash nullable
 
-Hiện `AppUser.PasswordHash` là `string` non-null và `BlogDbContext` gọi `.IsRequired()`; snapshot cũng `IsRequired`. Khi có Google-only phải sửa **cả hai**: đổi kiểu model thành `string?`, bỏ `.IsRequired()` (hoặc `.IsRequired(false)`), và TV3 sinh migration đổi cột. Đăng nhập phải coi hash rỗng/null là không thể xác thực mật khẩu (`VerifyHashedPassword` với null trả `Failed`; code hiện dùng `user?.PasswordHash ?? dummyHash.Value`, cần giữ dummy hash để không lộ sự tồn tại).
+AppUser.PasswordHash là string? và cột SQLite cho phép NULL. Tài khoản chỉ dùng Google không có mật khẩu. AuthController từ chối đăng nhập bằng mật khẩu khi hash rỗng hoặc null với 401 invalid_credentials, không cấp phiên hay rehash. Người dùng cần hoàn thành setup qua Google trước khi đổi mật khẩu local.
+
+Lưu ý: dummy hash giữ cho luồng xử lý tương tự, **không** bảo đảm thời gian đáp ứng bằng nhau hoàn toàn (khác biệt do nhánh kiểm tra hash null, DB lookup và mạng vẫn còn).
+
 
 ## Version
 
-`Version` là `int` do **ứng dụng tăng**, không phải `rowversion` của SQL Server. SQLite không tự sinh giá trị. Thiết kế: request gửi `version`; handler tải entity, so với `version`, nếu khác trả **409 `stale_version`**; nếu bằng thì sửa, `Version++`, `UpdatedAt = now`, lưu. EF concurrency token đặt `IsConcurrencyToken()` để `UPDATE ... WHERE Id=@id AND Version=@old`, nếu 0 dòng thì bắt `DbUpdateConcurrencyException` → 409. Hai bước (so trước, token khi ghi) cùng bảo vệ; token là chốt cuối khi có race.
+Version là số nguyên do ứng dụng tăng. EF cấu hình IsConcurrencyToken và giá trị ban đầu 1. Cập nhật profile dùng điều kiện Id và Version ngay trong UPDATE. Các ghi quản trị đọc lại phiên bản trong transaction. Phiên bản cũ trả 409 stale_version. Thay đổi thành công tăng Version và đặt UpdatedAt theo UTC. Backfill SearchText không đổi hai trường này.
 
 ## Chuẩn hóa chuỗi (D17)
 
@@ -180,7 +230,9 @@ Không đổi unique key của tài khoản cũ trong P1. Nếu sau này đổi 
 - `Post.AuthorId` SetNull chỉ xảy ra nếu xóa vật lý; quy trình không làm vậy.
 - Tên công khai cho user cũ: `DisplayName = "Thành viên {id}"` theo đặc tả. Không đưa email vào tên tác giả; xử lý `Post.Author` cũ giao TV2.
 
-## Kế hoạch tạo schema / nâng cấp / xác minh / hoàn tác
+## Hợp đồng nâng cấp và hoàn tác của TV3
+
+Migration P5 giữ EmailConfirmed=false cho tài khoản F0 chưa có bằng chứng xác minh. TL yêu cầu SearchText rỗng cho đến bước backfill. SQL hiện ghép tên và email sớm (QA-02). CLI chuẩn hóa lại bằng AccountNormalization.BuildSearchText. Không dùng chuỗi tạm cho tìm kiếm trước khi hoàn tất backfill.
 
 Phân biệt việc TV3 làm trong **migration** và TV1 làm bằng **CLI sau migration**.
 

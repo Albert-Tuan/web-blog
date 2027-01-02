@@ -24,6 +24,7 @@ public static class ServicesPipeline
 
         if (!app.Environment.IsDevelopment()) app.UseHttpsRedirection();
         app.UseCors("Frontend");
+        app.UseSession();
         app.UseAuthentication();
         app.UseAuthorization();
         app.UseRateLimiter();

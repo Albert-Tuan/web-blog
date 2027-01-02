@@ -57,8 +57,9 @@ public sealed class ServicesModuleTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Premium_reader_returns_null_at_F0()
+    public async Task Premium_reader_returns_null_when_nothing_was_bought()
     {
+        await app.CreateSchemaAsync();
         using var scope = app.Services.CreateScope();
         var reader = scope.ServiceProvider.GetRequiredService<IPremiumReader>();
         Assert.Null(await reader.ActiveUntilAsync(101, DateTime.UtcNow, CancellationToken.None));

@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
 import RequireAuth from './auth/RequireAuth';
 import SiteLayout from './components/layouts/SiteLayout';
 import AdminLayout from './components/layouts/AdminLayout';
+import ScrollToTop from './components/ScrollToTop';
 import { routeManifest, duplicatePaths } from './shared/routes';
 import './index.css';
 
@@ -41,15 +42,16 @@ function App() {
 
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <Routes>
         {routeManifest.map(route => {
-          const { path, Component, element } = route;
-          const content = element ?? <Component />;
+          const { path, Component, element, onlyAdmin } = route;
+          const content = element ?? <Component onlyAdmin={onlyAdmin} />;
           return (
             <Route
               key={path}
               path={path}
-              element={<Wrap layout={route.layout}><Guarded access={route.access}>{content}</Guarded></Wrap>}
+              element={<Wrap key={path} layout={route.layout}><Guarded access={route.access}>{content}</Guarded></Wrap>}
             />
           );
         })}

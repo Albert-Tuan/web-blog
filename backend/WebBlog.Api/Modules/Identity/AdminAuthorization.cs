@@ -7,8 +7,7 @@ namespace WebBlog.Api.Modules.Identity;
 public sealed class AdminRequirement : IAuthorizationRequirement;
 
 /// <summary>
-/// Chỉ dựa trên Actor đã xác thực. Ở F0 chưa có role trong DB nên chưa ai là Admin;
-/// P1 sẽ xác minh role trên tài khoản đang hoạt động.
+/// Chỉ dựa trên Actor đã xác thực bởi SessionValidator (role lấy từ DB, không lấy từ email hay cache).
 /// </summary>
 public sealed class AdminAuthorizationHandler(ICurrentActor actor) : AuthorizationHandler<AdminRequirement>
 {

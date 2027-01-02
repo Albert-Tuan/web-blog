@@ -247,7 +247,7 @@ a:hover {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: var(--space-md) 0;
+  padding: var(--space-md) var(--gutter);
 }
 
 .logo {
@@ -347,7 +347,7 @@ a:hover {
   font-weight: 700;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 900px) {
   .menu-toggle {
     display: block;
     margin: 0 auto;
@@ -361,7 +361,7 @@ a:hover {
     padding: var(--space-md) 0;
   }
   
-  .nav-list.active {
+  .nav-list.active, .navbar.is-open .nav-list {
     display: flex;
   }
 }
@@ -957,11 +957,25 @@ a:hover {
 }
 .post-editor textarea { resize: vertical; }
 .post-actions { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin: 1.5rem 0; }
-.post-actions button, .api-error button {
+.post-actions > button, .api-error button {
   cursor: pointer; padding: .6rem 1rem; border: 1px solid var(--outline-variant);
   border-radius: .5rem; background: var(--primary-container); color: var(--on-primary-container); font: inherit;
 }
-.post-actions button:disabled { opacity: .6; cursor: wait; }
+/* UI-04: .post-actions không ghi đè biến thể dd-btn; primary / ghost / danger có màu riêng. */
+.post-actions > .dd-btn {
+  padding: var(--dd-space-1) var(--dd-space-2);
+  font: inherit;
+}
+.post-actions > .dd-btn:not(.dd-btn-ghost):not(.dd-btn-danger) {
+  background: var(--dd-primary); color: #fff; border-color: var(--dd-primary);
+}
+.post-actions > .dd-btn-ghost {
+  background: var(--surface); color: var(--on-surface); border-color: var(--outline-variant);
+}
+.post-actions > .dd-btn-danger {
+  background: var(--dd-danger); color: #fff; border-color: var(--dd-danger);
+}
+.post-actions button:disabled, .dd-btn:disabled { opacity: .6; cursor: not-allowed; }
 .api-error { padding: 1rem; border: 1px solid #b3261e; margin: 1rem 0; }
 
 /* Authentication: same paper palette as the existing blog. */
@@ -1001,61 +1015,137 @@ a:hover {
 }
 .dd-link-button:hover { color: var(--tertiary); border-bottom-style: solid; }
 
-/* Toolbar danh sách */
+/* Toolbar danh sách: search + nút mở bộ lọc + nhóm filter/sort */
 .dd-toolbar {
   display: flex; flex-wrap: wrap; gap: var(--dd-space-2);
   align-items: flex-end; padding: var(--dd-space-3);
   background: var(--dd-surface); border: 1px solid var(--outline-variant);
   border-radius: var(--radius-lg); margin-bottom: var(--dd-space-3);
 }
-.dd-field { display: flex; flex-direction: column; gap: var(--dd-space-1); min-width: 160px; }
+.dd-field { display: flex; flex-direction: column; gap: var(--dd-space-1); min-width: 140px; }
 .dd-field > span { font-family: var(--font-label); font-size: .75rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
 .dd-field-search { flex: 1 1 240px; }
+.dd-toolbar-filters { display: contents; }
+.dd-filter-toggle { display: none; }
 .dd-field input, .dd-field select {
   padding: var(--dd-space-1) var(--dd-space-2); font: inherit;
   color: var(--on-surface); background: var(--surface);
   border: 1px solid var(--outline-variant); border-radius: var(--radius);
 }
 .dd-field input:focus, .dd-field select:focus { outline: 2px solid var(--dd-primary); outline-offset: 1px; }
+.dd-field input[minlength], .dd-field input[maxlength] { min-width: 0; }
 
-/* Nút chung */
+/* Nút chung: primary, secondary (ghost), destructive (danger) */
 .dd-btn {
   cursor: pointer; font: inherit; padding: var(--dd-space-1) var(--dd-space-2);
   border-radius: var(--radius); border: 1px solid var(--outline-variant);
-  background: var(--surface);
+  background: var(--dd-primary); color: #fff;
 }
-.dd-btn:disabled { opacity: .6; cursor: not-allowed; }
-.dd-btn-ghost { background: transparent; }
+.dd-btn-ghost { background: var(--surface); color: var(--on-surface); border-color: var(--outline-variant); }
 .dd-btn-danger { background: var(--dd-danger); color: #fff; border-color: var(--dd-danger); }
-.dd-btn:focus-visible { outline: 2px solid var(--dd-primary); outline-offset: 2px; }
+.dd-btn:disabled { opacity: .6; cursor: not-allowed; }
+.dd-btn:focus-visible, .post-actions > button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--dd-gold); outline-offset: 2px;
+}
 
-/* Phân trang */
+/* Phân trang & trạng thái async */
 .dd-pagination, .dd-pagination-summary {
   display: flex; align-items: center; justify-content: center;
   gap: var(--dd-space-2); margin: var(--dd-space-3) 0;
   font-family: var(--font-label); font-size: .85rem;
 }
-
-/* Trạng thái async */
 .dd-state { padding: var(--dd-space-3); text-align: center; }
 .dd-state-error { border: 1px solid var(--dd-danger); border-radius: var(--radius); color: var(--dd-danger); }
 
-/* Hộp thoại xác nhận */
+/* Hộp thoại: giới hạn chiều cao theo viewport, cuộn nội dung, luôn tiếp cận nút */
 .dd-dialog-backdrop {
   position: fixed; inset: 0; z-index: 200;
   background: rgba(41, 41, 35, .45);
   display: flex; align-items: center; justify-content: center;
   padding: var(--dd-space-2);
+  /* Để menu "Thao tác" của dòng cuối không bị cắt bởi overflow-x của vùng danh sách. */
+  overflow-y: auto;
 }
 .dd-dialog {
   background: var(--dd-surface); color: var(--dd-text);
   border-radius: var(--radius-lg); padding: var(--dd-space-4);
-  max-width: 480px; width: 100%; box-shadow: var(--shadow-layer-2);
+  max-width: 480px; width: 100%;
+  max-height: min(calc(100dvh - 2 * var(--dd-space-2)), 640px);
+  display: flex; flex-direction: column; gap: var(--dd-space-2);
+  overflow: hidden; box-shadow: var(--shadow-layer-2);
 }
-.dd-dialog h2 { font-size: 1.25rem; margin-bottom: var(--dd-space-2); }
+.dd-dialog h2 { font-size: 1.25rem; margin: 0; }
+.dd-dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 2px; }
+.dd-dialog-description { font-size: .95rem; color: var(--on-surface-variant); margin: 0; }
+.dd-dialog form { display: flex; flex-direction: column; gap: var(--dd-space-2); }
 .dd-dialog-actions {
-  display: flex; justify-content: flex-end; gap: var(--dd-space-2);
-  margin-top: var(--dd-space-3);
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dd-space-2);
+  margin-top: var(--dd-space-2); flex-shrink: 0;
+}
+.dd-dialog-hint { font-size: .9rem; font-style: italic; }
+.dd-detail-list { display: flex; flex-direction: column; gap: var(--dd-space-1); margin: 0; }
+.dd-detail-row { display: grid; grid-template-columns: minmax(90px, 130px) 1fr; gap: var(--dd-space-2); padding: var(--dd-space-1) 0; border-bottom: 1px dashed var(--outline-variant); }
+.dd-detail-row dt { font-family: var(--font-label); font-size: .75rem; font-weight: 700; text-transform: uppercase; color: var(--on-surface-variant); }
+.dd-detail-row dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Menu thao tác phụ trong dòng quản trị: tối đa 3 thao tác trực tiếp mỗi hàng */
+.dd-row-actions { gap: var(--dd-space-1); flex-wrap: wrap; }
+.dd-action-menu { position: relative; display: inline-flex; }
+.dd-action-menu-list {
+  z-index: 120;
+  display: flex; flex-direction: column; gap: var(--dd-space-1);
+  padding: var(--dd-space-1); background: var(--dd-surface);
+  border: 1px solid var(--outline-variant); border-radius: var(--radius);
+  box-shadow: var(--shadow-layer-2); min-width: 180px;
+}
+.dd-action-menu-list .dd-btn { text-align: left; width: 100%; }
+.dd-status { font-weight: 700; white-space: nowrap; }
+.dd-status.is-active { color: var(--dd-primary); }
+.dd-status.is-locked { color: var(--dd-danger); }
+.dd-badge, .dd-cell-created { white-space: nowrap; word-break: keep-all; overflow-wrap: normal; }
+.dd-users-table .dd-cell-name, .dd-users-table .dd-cell-email,
+.dd-roles-table .dd-cell-description { overflow-wrap: anywhere; word-break: normal; }
+.dd-users-table .dd-cell-actions { min-width: 235px; }
+
+/* UI-R3: Google sign-in — một divider, một nút chữ rõ ràng, không lặp tiêu đề */
+.dd-auth-divider { display: flex; align-items: center; gap: var(--dd-space-2); margin: var(--dd-space-3) 0 var(--dd-space-2); color: var(--on-surface-variant); font-size: .85rem; }
+.dd-auth-divider::before, .dd-auth-divider::after { content: ''; flex: 1; border-top: 1px solid var(--outline-variant); }
+.dd-google-signin { width: 100%; min-height: 44px; padding: 10px 16px; border: 1px solid var(--outline-variant); border-radius: var(--radius); background: #fff; color: #1f1f1f; font: 600 1rem var(--font-body); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+.dd-google-signin:hover:not(:disabled) { background: #f8fafd; box-shadow: var(--shadow-layer-1); }
+.dd-google-signin:focus-visible { outline: 2px solid var(--dd-primary); outline-offset: 2px; }
+.dd-google-signin:disabled { opacity: .6; cursor: not-allowed; }
+.dd-google-g-mark { font: 700 1.1rem var(--font-body); line-height: 1; }
+.dd-google-unconfigured { text-align: center; color: var(--on-surface-variant); }
+
+/* UI-R1: Users/Admins (và Roles) chuyển thành card dưới 768px.
+   Một DOM <tr> duy nhất được CSS biến đổi để không có hai bộ nút trùng lặp. */
+@media (max-width: 768px) {
+  .dd-users-table-wrap, .dd-roles-table-wrap { overflow: visible; border: 0; background: transparent; }
+  .dd-users-table, .dd-roles-table { display: block; }
+  .dd-users-table thead, .dd-roles-table thead { display: none; }
+  .dd-users-table tbody, .dd-roles-table tbody { display: flex; flex-direction: column; gap: var(--dd-space-2); }
+  .dd-users-table tbody tr, .dd-roles-table tbody tr {
+    display: grid; grid-template-columns: 1fr auto; gap: 4px var(--dd-space-2);
+    background: var(--dd-surface); border: 1px solid var(--outline-variant); border-radius: var(--radius-lg);
+    padding: var(--dd-space-2); box-shadow: var(--shadow-layer-1);
+  }
+  .dd-users-table td, .dd-roles-table td {
+    display: block; border: 0; padding: 0; min-width: 0; word-break: normal;
+  }
+  .dd-users-table .dd-cell-name, .dd-users-table .dd-cell-email { overflow-wrap: anywhere; }
+  .dd-users-table .dd-cell-created, .dd-badge, .dd-status { overflow-wrap: normal; white-space: nowrap; }
+  .dd-users-table td::before, .dd-roles-table td::before {
+    content: attr(data-label); display: block; font-family: var(--font-label);
+    font-size: .7rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--on-surface-variant);
+  }
+  .dd-users-table .dd-cell-name { grid-column: 1 / -1; font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+  .dd-users-table .dd-cell-email { grid-column: 1 / -1; }
+  .dd-users-table .dd-cell-name::before, .dd-users-table .dd-cell-email::before { display: none; }
+  .dd-users-table .dd-cell-actions { grid-column: 1 / -1; min-width: 0; }
+  .dd-users-table .dd-cell-actions::before { margin-bottom: var(--dd-space-1); }
+  .dd-users-table .dd-row-actions { align-items: center; }
+  .dd-roles-table td:last-child { grid-column: 1 / -1; }
+  .dd-table-wrap { overflow-x: auto; }
 }
 
 /* Admin layout */
@@ -1066,13 +1156,85 @@ a:hover {
 }
 .dd-layout-admin .navbar { background: var(--dd-primary); }
 
-/* Responsive: dưới 768px thu menu, toolbar xuống dòng, bảng có vùng cuộn riêng */
+/* UI-01: desktop (>900px, khi không còn nút Menu) menu gọn, dài quá thì xuống dòng */
+@media (min-width: 901px) {
+  .header-content { flex-wrap: wrap; }
+  .navbar .container { max-width: var(--dd-content-max); }
+  .nav-list { gap: 2px; flex-wrap: wrap; justify-content: center; }
+  .nav-list a { padding: var(--dd-space-1) 6px; white-space: nowrap; font-size: .72rem; letter-spacing: .02em; }
+  .nav-divider { display: block; width: 1px; height: 22px; background: rgba(255,255,255,.4); margin: 0 4px; flex: 0 0 1px; }
+}
+
+/* Responsive <=768px: toolbar thu gọn, dialog/bảng vừa màn hình */
 @media (max-width: 768px) {
-  .dd-toolbar { flex-direction: column; align-items: stretch; }
+  .dd-toolbar { flex-direction: row; align-items: center; padding: var(--dd-space-2); }
+  .dd-field-search { flex: 1 1 0; min-width: 0; }
+  .dd-field-search input { height: 40px; }
+  .dd-filter-toggle { display: inline-flex; align-items: center; flex: 0 0 auto; }
+  .dd-toolbar-filters { display: none; flex: 1 1 100%; flex-direction: column; align-items: stretch; gap: var(--dd-space-2); }
+  .dd-toolbar-filters.is-open { display: flex; }
   .dd-field, .dd-field-search { min-width: 0; width: 100%; }
-  .dd-table-scroll, .post-table { overflow-x: auto; }
-  .dd-dialog { padding: var(--dd-space-3); }
+  .dd-dialog { padding: var(--dd-space-3); max-height: calc(100dvh - 2 * var(--dd-space-2)); }
+  .dd-table-wrap, .dd-table-scroll, .post-table { overflow-x: auto; }
+  .dd-table th, .dd-table td { padding: var(--dd-space-1) var(--dd-space-2); }
 }
 
 /* Trang đọc dùng bề rộng 760px */
 .post-detail, .about-content { max-width: var(--dd-read-max); }
+
+/* UI-R4: header mobile gọn — logo + tài khoản + Menu trên một hàng */
+@media (max-width: 900px) {
+  .header-content { flex-wrap: nowrap !important; gap: var(--dd-space-1); padding: var(--dd-space-1) var(--gutter); }
+  .logo { font-size: 1.25rem; flex: 0 0 auto; }
+  .logo-icon { width: 32px; height: 32px; font-size: 1rem; }
+  .logo-text span { display: none; }
+  .auth-nav { flex: 1 1 auto !important; width: auto !important; min-width: 0; justify-content: flex-end; flex-wrap: nowrap; gap: 0 var(--dd-space-2); font-size: .85rem; }
+  .auth-nav a, .auth-nav .dd-link-button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .header-account-link { max-width: 34vw; }
+  .header-desktop-only { display: none !important; }
+  .navbar .nav-list { align-items: stretch; padding: var(--dd-space-1) 0; gap: 2px; }
+  .navbar .nav-list a { padding: var(--dd-space-1) var(--dd-space-2); }
+  .navbar.is-open .mobile-account-actions { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid rgba(255,255,255,.35); padding-top: var(--dd-space-1); margin-top: var(--dd-space-1); }
+  .navbar:not(.is-open) { display: none; }
+  .mobile-account-actions a, .mobile-account-actions .dd-link-button {
+    color: var(--on-primary); font-family: var(--font-label); font-size: .875rem; font-weight: 700;
+    letter-spacing: .05em; text-transform: uppercase; padding: var(--dd-space-1) var(--dd-space-2); text-align: left;
+  }
+}
+@media (min-width: 901px) { .mobile-account-actions { display: none !important; } }
+
+/* Menu Portal: luôn nằm trên mọi vùng cuộn/stacking context và có max-height an toàn. */
+.dd-action-menu-list { max-height: calc(100dvh - 16px); overflow-y: auto; }
+
+/* POLISH-02: tại 769–1000px bảng quản trị quá chật → dùng card layout như <=768px */
+@media (min-width: 769px) and (max-width: 1000px) {
+  .dd-users-table-wrap, .dd-roles-table-wrap { overflow: visible; border: 0; background: transparent; }
+  .dd-users-table, .dd-roles-table { display: block; }
+  .dd-users-table thead, .dd-roles-table thead { display: none; }
+  .dd-users-table tbody, .dd-roles-table tbody { display: flex; flex-direction: column; gap: var(--dd-space-2); }
+  .dd-users-table tbody tr, .dd-roles-table tbody tr {
+    display: grid; grid-template-columns: 1fr auto; gap: 4px var(--dd-space-2);
+    background: var(--dd-surface); border: 1px solid var(--outline-variant); border-radius: var(--radius-lg);
+    padding: var(--dd-space-2); box-shadow: var(--shadow-layer-1);
+  }
+  .dd-users-table td, .dd-roles-table td {
+    display: block; border: 0; padding: 0; min-width: 0; word-break: normal;
+  }
+  .dd-users-table td::before, .dd-roles-table td::before {
+    content: attr(data-label); display: block; font-family: var(--font-label);
+    font-size: .7rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--on-surface-variant);
+  }
+  .dd-users-table .dd-cell-name { grid-column: 1 / -1; font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+  .dd-users-table .dd-cell-email { grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .dd-users-table .dd-cell-name::before, .dd-users-table .dd-cell-email::before { display: none; }
+  .dd-users-table .dd-cell-actions, .dd-roles-table td:last-child { grid-column: 1 / -1; min-width: 0; }
+  .dd-users-table .dd-cell-actions::before { margin-bottom: var(--dd-space-1); }
+  .dd-users-table .dd-row-actions { align-items: center; }
+  .dd-badge, .dd-status, .dd-cell-created { overflow-wrap: normal; white-space: nowrap; }
+}
+
+/* Trang Giới thiệu: ba thẻ thành viên */
+.member-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 1.5rem; margin-bottom: 2rem; }
+.member-card { padding: 1.5rem; border: 1px solid var(--outline-variant); border-radius: var(--radius-lg); background: var(--dd-surface); overflow-wrap: anywhere; }
+.member-card p { margin: 0.75rem 0 0; }
+.member-card .member-role { margin-top: 0.25rem; font-weight: 700; }
