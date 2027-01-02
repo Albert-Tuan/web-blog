@@ -301,6 +301,8 @@ public class GoogleAuthController(
             audience = stored.TryGetValue(GoogleProofEvents.AudienceKey, out var a) ? a : audience;
             returnUrl = stored.TryGetValue(GoogleProofEvents.ReturnUrlKey, out var r) ? r : returnUrl;
             provider = "Google";
+            return string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(email) ? null
+                : new GoogleIdentity(subject, email, bool.TryParse(emailVerified, out var verified) && verified, name);
         }
         // Test provider trong Testing: endpoint OAuth giả lập trả về /api/auth/google/complete kèm correlation
         // đã được handler ký, nhưng không có cookie tạm (vì test gọi trực tiếp callback thay vì redirect Google).
@@ -308,7 +310,6 @@ public class GoogleAuthController(
             && !string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(purpose))
             return new GoogleIdentity(subject!, email!, bool.TryParse(emailVerified, out var v) && v, name);
 
-        if (string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(email)) return null;
         return null;
     }
 

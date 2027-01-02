@@ -31,7 +31,8 @@ public class P5GoogleAuthTests
         public HttpClient Browser => Client;
         public CookieContainer Cookies { get; } = new();
 
-        public async Task<GoogleHost> StartAsync()
+        /// <param name="production">Chạy như web thật: không có nhánh Testing, chỉ tin cookie do handler ghi.</param>
+        public async Task<GoogleHost> StartAsync(bool production = false)
         {
             var options = new WebBlog.Api.Modules.Identity.GoogleAuthOptions
             {
@@ -43,7 +44,23 @@ public class P5GoogleAuthTests
             Base.Settings["Authentication:Google:ClientSecret"] = "test-google-client-secret";
             Base.Settings["Authentication__Google__ClientId"] = "test-google-client-id";
             Base.Settings["Authentication__Google__ClientSecret"] = "test-google-client-secret";
-            Base.ConfigureHost = builder => builder.ConfigureServices(services => services.AddSingleton(options));
+            Base.ConfigureHost = builder =>
+            {
+                if (production) builder.UseEnvironment("Production");
+                builder.ConfigureServices(services =>
+                {
+                    services.AddSingleton(options);
+                    // Production bỏ qua TestAuthority nên trỏ handler tới provider giả lập ngay tại đây.
+                    if (production)
+                        services.PostConfigure<Microsoft.AspNetCore.Authentication.Google.GoogleOptions>(
+                            IdentityModule.GoogleScheme, google =>
+                            {
+                                google.AuthorizationEndpoint = Provider.Authority + "/authorize";
+                                google.TokenEndpoint = Provider.Authority + "/token";
+                                google.UserInformationEndpoint = Provider.Authority + "/userinfo";
+                            });
+                });
+            };
             await Base.StartAsync();
             Factory = Base.Factory;
             Client = new HttpClient(new TestCookieHandler(
@@ -161,6 +178,33 @@ public class P5GoogleAuthTests
             }
             return providerResponse;
         }
+    }
+
+    [Fact]
+    public async Task Production_sign_in_creates_member_and_session()
+    {
+        await using var host = await new GoogleHost().StartAsync(production: true);
+        var path = await host.CompletePathAsync();
+        Assert.DoesNotContain("error=", path);
+
+        await using var db = await host.Base.OpenDbAsync();
+        var login = await db.ExternalLogins.SingleAsync();
+        Assert.Equal("google-sub-1", login.Subject);
+        Assert.Equal(1, await db.AuthSessions.CountAsync(s => s.UserId == login.UserId));
+        Assert.True((await db.Users.SingleAsync(u => u.Id == login.UserId)).EmailConfirmed);
+    }
+
+    [Fact]
+    public async Task Production_rejects_identity_sent_in_query()
+    {
+        await using var host = await new GoogleHost().StartAsync(production: true);
+        using var response = await host.Client.GetAsync("/api/auth/google/complete?provider=Google&purpose=signin"
+            + "&subject=forged&email=forged%40example.test&emailVerified=true", HttpCompletionOption.ResponseHeadersRead);
+        Assert.Contains("error=invalid_state", response.Headers.Location!.OriginalString);
+
+        await using var db = await host.Base.OpenDbAsync();
+        Assert.False(await db.ExternalLogins.AnyAsync());
+        Assert.False(await db.AuthSessions.AnyAsync());
     }
 
     private static async Task SeedUserAsync(P11Host host, string email, string name, int roleId = 1,
