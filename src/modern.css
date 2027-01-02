@@ -111,3 +111,49 @@ a:hover { border-bottom-color: currentColor; }
 @media (max-width: 480px) { .home-features { grid-template-columns: minmax(0, 1fr); } }
 
 .footer { padding: 32px 0; background: #173d31; border-top: 0; }
+
+/* Tiêu đề trang: nằm trái như các trang còn lại */
+.page-header { text-align: left; }
+.page-header .subtitle { margin-top: 0; font-size: .95rem; letter-spacing: 0; }
+.page-header, .about-content h2, .post-detail-header { border-bottom-style: solid; }
+.back-link { font-family: var(--font-body); font-weight: 600; font-size: .92rem; letter-spacing: 0; text-transform: none; }
+.about-content li::before { top: 11px; color: var(--primary); }
+
+/* Link nằm giữa câu cần gạch chân mới nhận ra */
+.main-content p > a:not([class]), .post-content a { text-decoration: underline; text-underline-offset: 3px; border-bottom: 0; }
+
+/* Nhãn và ô nhập: cùng chữ, cùng chiều cao */
+.dd-field > span, .form-group label, body .dd-table th {
+  font-family: var(--font-body); font-size: .85rem; font-weight: 600; letter-spacing: 0; text-transform: none;
+}
+body .dd-table th { color: var(--on-surface-variant); background: var(--surface-container-low); }
+.dd-field input, .dd-field select { height: 44px; }
+.dd-toolbar .dd-btn { min-height: 44px; }
+.form-group input, .form-group textarea { padding: 12px; border: 1px solid var(--outline-variant); border-radius: var(--radius); }
+.form-group input:focus, .form-group textarea:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+.submit-btn { font-family: var(--font-body); font-size: 1rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.api-error { border-radius: var(--radius); background: #fdf0ef; }
+
+/* Nhãn nhỏ */
+.dd-badge { letter-spacing: 0; text-transform: none; }
+.tag-item { background: var(--surface-container); border-color: var(--outline-variant); font-weight: 500; letter-spacing: 0; text-transform: none; }
+.tags-cloud { justify-content: flex-start; gap: 12px; padding: 28px; }
+.dd-pagination, .dd-pagination-summary { font-family: var(--font-body); }
+
+/* Khu quản trị */
+.nav-admin-group > span { font-family: var(--font-body); font-size: .8rem; font-weight: 600; }
+.dd-layout-admin .main-content h1 { font-size: 2rem; }
+body .dd-table .dd-btn { padding: 5px 11px; font-size: .9rem; }
+body .dd-table .dd-btn-danger { background: var(--surface); color: var(--dd-danger); border-color: var(--dd-danger); }
+
+/* Menu điện thoại: nền trắng */
+.menu-toggle { font-family: var(--font-body); font-weight: 600; white-space: nowrap; }
+@media (max-width: 900px) {
+  .navbar, .dd-layout-admin .navbar { background: var(--surface); border-top: 1px solid var(--outline-variant); }
+  .nav-list a, .navbar-admin .nav-admin-group a, .mobile-account-actions a, .mobile-account-actions .dd-link-button {
+    font-family: var(--font-body); font-size: 1rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--on-surface); border-bottom: 0;
+  }
+  .nav-list a.active, .navbar-admin .nav-admin-group a.active { background: var(--surface-container); color: var(--primary); font-weight: 600; }
+  .navbar-admin .nav-admin-group > span { color: var(--on-surface-variant); }
+  .navbar.is-open .mobile-account-actions { border-top-color: var(--outline-variant); }
+}
