@@ -1,82 +1,98 @@
 import { useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { postsApi } from '../api/posts';
+import { postsApi, tagsApi } from '../api/posts';
 import { useApi } from '../hooks/useApi';
 import PostCard from '../components/PostCard';
 import { AsyncState } from '../shared';
+
+const FEATURES = [
+  ['Viết nhật ký', 'Lưu nháp, gắn danh mục và thẻ cho từng bài.'],
+  ['Tìm bài', 'Tìm theo từ khóa, lọc theo danh mục và thẻ.'],
+  ['Trao đổi', 'Bình luận ngay dưới bài viết.'],
+  ['Bài chuyên sâu', 'Mở toàn văn với gói Premium.'],
+];
 
 function Home() {
   const loadLatest = useCallback(
     signal => postsApi.list({ page: 1, pageSize: 3, sortBy: 'publishedAt', sortOrder: 'desc' }, signal),
     [],
   );
+  const loadTags = useCallback(signal => tagsApi.list({ page: 1, pageSize: 5 }, signal), []);
   const state = useApi(loadLatest);
+  const topics = useApi(loadTags);
   const posts = state.data?.items || [];
+  const tags = topics.data?.items || [];
 
   return (
     <main className="main-content dd-blog-page">
       <div className="container">
-        <section className="hero mb-xl fade-in">
-          <h1>Chào mừng đến với DevDiary! 📔</h1>
-          <p>
-            DevDiary là không gian cùng nhau ghi lại nhật ký tự học lập trình, tìm kiếm bài viết theo chủ đề,
-            trao đổi qua bình luận và khám phá các bài chuyên sâu dành cho thành viên.
-          </p>
-          <div className="dd-hero-actions">
-            <Link to="/blog" className="dd-btn dd-btn-primary">Đọc bài viết</Link>
-            <Link to="/blog/new" className="dd-btn dd-btn-ghost">Viết nhật ký</Link>
-            <Link to="/premium" className="dd-btn dd-btn-ghost">Gói chuyên sâu</Link>
+        <section className="home-hero">
+          <div>
+            <p className="home-eyebrow">Nhật ký học lập trình</p>
+            <h1>Hành trình học code, được ghi lại rõ ràng.</h1>
+            <p>
+              Hôm nay học gì, vướng ở đâu, gỡ ra sao. Viết lại để mai mình còn nhớ,
+              và để người đang kẹt đúng chỗ đó tìm thấy.
+            </p>
+            <div className="dd-hero-actions">
+              <Link to="/blog" className="dd-btn dd-btn-primary">Đọc bài viết</Link>
+              <Link to="/blog/new" className="dd-btn dd-btn-ghost">Viết nhật ký</Link>
+            </div>
           </div>
-          <div className="divider"></div>
-        </section>
-
-        <section className="mb-xl" aria-label="Tính năng nổi bật của DevDiary">
-          <div className="dd-service-grid">
-            <article className="dd-service-card">
-              <h3>✍️ Viết nhật ký học tập</h3>
-              <p>Ghi chú tiến độ hằng ngày, lưu nháp, gắn danh mục và thẻ chủ đề rõ ràng.</p>
-            </article>
-            <article className="dd-service-card">
-              <h3>🔎 Tìm bài & phân loại</h3>
-              <p>Tra cứu nhanh theo tiêu đề, tóm tắt, nội dung bài viết, danh mục và tag tiếng Việt.</p>
-            </article>
-            <article className="dd-service-card">
-              <h3>💬 Bình luận & trao đổi</h3>
-              <p>Thảo luận trực tiếp dưới từng bài viết, lọc theo tác giả hoặc thời gian.</p>
-            </article>
-            <article className="dd-service-card">
-              <h3>⭐ Nội dung chuyên sâu</h3>
-              <p>Mở khóa toàn văn các bài kỹ thuật chuyên sâu với gói thành viên <Link to="/premium">Premium</Link>.</p>
-            </article>
+          {/* Hình minh họa, không phải nội dung bài viết. */}
+          <div className="home-code" aria-hidden="true">
+            <figure>
+              <figcaption>nhat-ky.js</figcaption>
+              <pre>
+                <span className="code-note">{'// Lỗi: danh sách tải đi tải lại mãi'}</span>
+                {'\nuseEffect(() => {\n  loadPosts();\n}, [loadPosts]);\n\n'}
+                <span className="code-note">{'// Gỡ: giữ nguyên hàm giữa các lần vẽ'}</span>
+                {'\nconst loadPosts = useCallback(\n  () => api.get("/posts"),\n  [],\n);'}
+              </pre>
+            </figure>
+            <p className="home-sticky">Ghi nhớ: hàm tạo mới mỗi lần vẽ thì effect cũng chạy lại.</p>
           </div>
         </section>
 
-        <section className="mb-xl">
+        <section className="home-section">
           <div className="dd-panel-head">
-            <h2>📌 Bài viết mới nhất</h2>
-            <Link to="/blog" className="read-more">Xem tất cả bài viết →</Link>
+            <h2>Bài viết mới nhất</h2>
+            <Link to="/blog" className="read-more">Xem tất cả bài viết</Link>
           </div>
           <AsyncState loading={state.loading} error={state.error} empty={posts.length === 0} onRetry={state.retry}>
             <div className="blog-grid">
-              {posts.map(post => (
-                <PostCard key={post.id} post={post} />
-              ))}
+              {posts.map(post => <PostCard key={post.id} post={post} />)}
             </div>
           </AsyncState>
         </section>
 
-        <section className="about-content text-center fade-in">
-          <h2>Về DevDiary</h2>
-          <p>
-            Chúng mình xây dựng DevDiary với mong muốn tạo một góc nhỏ bền bỉ cho hành trình học code:
-            chia sẻ bài học thực tế, lỗi thường gặp và kinh nghiệm triển khai dự án.
-          </p>
-          <p>
-            <strong>Tìm hiểu thêm:</strong>{' '}
-            <Link to="/about">Đội ngũ thực hiện</Link>
-            {' • '}
-            <Link to="/contact">Liên hệ với chúng mình</Link>
-          </p>
+        <section className="home-section home-two">
+          <div className="home-panel">
+            <h2>Khám phá theo chủ đề</h2>
+            <AsyncState loading={topics.loading} error={topics.error} empty={tags.length === 0} onRetry={topics.retry}>
+              <ul>
+                {tags.map(tag => (
+                  <li key={tag.name}>
+                    <Link to={`/blog?tag=${encodeURIComponent(tag.name)}`}>{tag.name}<span className="home-count">{tag.count} bài</span></Link>
+                  </li>
+                ))}
+              </ul>
+            </AsyncState>
+          </div>
+          <div className="home-panel home-premium">
+            <h2>Nội dung chuyên sâu cho thành viên Premium</h2>
+            <p>Mở toàn văn các bài phân tích kỹ, có ví dụ và cách làm từng bước.</p>
+            <Link to="/premium" className="dd-btn">Tìm hiểu Premium</Link>
+          </div>
+        </section>
+
+        <section className="home-section home-features" aria-label="Tính năng của DevDiary">
+          {FEATURES.map(([title, text]) => (
+            <div key={title}>
+              <h3>{title}</h3>
+              <p>{text}</p>
+            </div>
+          ))}
         </section>
       </div>
     </main>

@@ -6,6 +6,7 @@ import AdminLayout from './components/layouts/AdminLayout';
 import ScrollToTop from './components/ScrollToTop';
 import { routeManifest, duplicatePaths } from './shared/routes';
 import './index.css';
+import './modern.css';
 
 function NotFound() {
   return (

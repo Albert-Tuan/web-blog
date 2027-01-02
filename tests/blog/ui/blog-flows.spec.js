@@ -61,7 +61,7 @@ async function login(page, email, isAdmin = false) {
 test('B01 & B02: Phân trang 10/10/3, tìm kiếm ĐỆ QUY, lọc danh mục/tag và nút Back', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(servers.web + '/');
-  await expect(page.getByRole('heading', { level: 1, name: /DevDiary/i })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /Hành trình học code/ })).toBeVisible();
 
   await page.goto(servers.web + '/blog');
   await expect(page.getByText('23 bài viết phù hợp')).toBeVisible();
